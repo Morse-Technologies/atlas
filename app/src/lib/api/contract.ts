@@ -61,6 +61,7 @@ export const requestContract: {
   licenseInstall: Sends<{ content: string }, Request<"LicenseInstall">>;
   newPerson: Sends<App.NewPerson, Request<"UserCreate">>;
   roles: Sends<{ roles: App.Role[] }, Request<"RolesUpdate">>;
+  placement: Sends<App.Placement, Request<"PlacementUpdate">>;
   feedback: Sends<{ value: "up" | "down" }, Request<"FeedbackRequest">>;
   folderCheck: Sends<{ path: string }, Request<"FolderCheckRequest">>;
   sourceAccess: Sends<App.SourceAccessInput, Request<"SourcePatch">>;
@@ -70,6 +71,6 @@ export const requestContract: {
   sourcePatch: Sends<{ paused: boolean }, Request<"SourcePatch">>;
   ask: Sends<{ question: string; conversationId?: string }, Request<"AskRequest">>;
 } = {
-  setup: true, createSource: true, newPerson: true, licenseInstall: true, edgeDecision: true, metadataPatch: true, alertPatch: true, settingsPatch: true, roles: true, feedback: true,
+  setup: true, createSource: true, newPerson: true, licenseInstall: true, edgeDecision: true, metadataPatch: true, alertPatch: true, settingsPatch: true, roles: true, placement: true, feedback: true,
   folderCheck: true, password: true, sourceAccess: true, login: true, verify: true, sourcePatch: true, ask: true,
 };

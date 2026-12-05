@@ -1,21 +1,20 @@
 "use client";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, FileX } from "lucide-react";
-import { useDeferredValue, useMemo, useState } from "react";
-import { useCanEditMetadata, useConversation, useDocument, useDocumentsPages, useIsAdmin, useOverview, usePeopleNames, useRelated, useSources } from "@/features/hooks";
-import type { BandKind, DocStatus, Document, PersonName } from "@/lib/api/types";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useConversation, useDocument, useDocuments, useDocumentsPages, useIsAdmin, useOverview, usePeopleNames, useRelated, useSources, useSettled } from "@/features/hooks";
+import type { BandKind, DocStatus, Document, DocumentFilter, PersonName } from "@/lib/api/types";
 import { demo } from "@/lib/demo";
-import { daysUntil } from "@/lib/format";
-import { CiteMark, Input, Select, Skeleton, bandLabel, buttonStyles } from "@/ui/atoms";
-import { ErrorState, LoadMore, LoadingRows, PageHeader, Segmented, docLabel, revOf } from "@/ui/cells";
+import { CiteMark, Input, Reveal, Select, Skeleton, bandLabel, buttonStyles } from "@/ui/atoms";
+import { Disclosure, ErrorState, LoadMore, LoadingRows, PageHeader, Segmented, docLabel, isOverdue, revOf } from "@/ui/cells";
+import { DocumentFiles, DocumentTree, KindBento, OpensFrom } from "@/ui/organisms/DocumentBrowser";
 import {
   DetailSection, DocumentHeader, DocumentTable, Location, MetadataList, RelatedDocs, Revisions,
 } from "@/ui/organisms/Documents";
 import { Canvas } from "@/ui/templates/ShellLayout";
-import { DeleteDocument } from "./DeleteDocument";
-import { EditMetadata } from "./EditMetadata";
+import { DocumentActions } from "./DeleteDocument";
 
 const PdfViewer = dynamic(() => import("@/ui/organisms/PdfViewer"), {
   ssr: false,
@@ -51,56 +50,137 @@ function NoPreview({ doc }: { doc: Document }) {
 /** Languages the server reports; anything else (or "" before detection) is not shown. */
 const LANGUAGE_NAMES: Record<string, string> = { es: "Spanish", en: "English" };
 
-export function DocumentsScreen() {
-  const [q, setQ] = useState("");
-  const [band, setBand] = useState<BandKind | "all">("all");
-  const [status, setStatus] = useState<DocStatus | "all">("all");
-  const query = useDeferredValue(q);
-  const counts = useOverview().data?.documents;
-  const { data, isPending, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useDocumentsPages({ q: query, band, status });
+const KINDS: readonly BandKind[] = ["procedure", "manual", "norm", "erp"];
+const LAYOUTS = [{ value: "overview", label: "Overview" }, { value: "rows", label: "Rows" }, { value: "files", label: "Files" }, { value: "tree", label: "Tree" }] as const;
+type Layout = (typeof LAYOUTS)[number]["value"];
+type Browse = { kind: BandKind | "all"; layout: Layout };
+
+/** Kind and layout live in the address, so Back returns to the overview. Unknown values fall back. */
+function useBrowse(filtering: boolean) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const kind: Browse["kind"] = KINDS.find((k) => k === params.get("kind")) ?? "all";
+  const asked = LAYOUTS.find((l) => l.value === params.get("view"))?.value ?? (kind === "all" ? "overview" : "rows");
+  const layout: Layout = asked === "overview" && (filtering || kind !== "all") ? "rows" : asked;
+  const go = (next: Partial<Browse>) => {
+    const to = { kind, layout, ...next };
+    const query = new URLSearchParams();
+    if (to.kind !== "all") query.set("kind", to.kind);
+    if (to.layout !== "overview") query.set("view", to.layout);
+    router.push(query.size ? `/documents?${query}` : "/documents", { scroll: false });
+  };
+  return { kind, layout, go };
+}
+
+function Overview({ onOpen }: { onOpen: (kind: BandKind, from: DOMRect) => void }) {
+  const { data: docs, isPending, isError, refetch } = useDocuments({});
+  const counts = useOverview().data?.documents.byBand;
+  if (isPending) return <LoadingRows rows={4} pitch="h-24" />;
+  if (isError) return <ErrorState what="documents" onRetry={() => refetch()} />;
+  const summaries = KINDS.map((kind) => {
+    const own = docs.filter((d) => d.band === kind);
+    return { kind, docs: own, total: own.length ? Math.max(own.length, counts?.[kind] ?? 0) : 0 };
+  });
+  return <KindBento summaries={summaries} onOpen={onOpen} />;
+}
+
+type ListingProps = { filter: DocumentFilter; layout: Layout; total: number };
+
+function Listing({ filter, layout, total }: ListingProps) {
+  const { data, isPending, isError, isPlaceholderData, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useDocumentsPages(filter);
   const people = usePeopleMap();
+  if (isPending) return <LoadingRows rows={8} pitch="h-14" />;
+  if (isError) return <ErrorState what="documents" onRetry={() => refetch()} />;
+  return (
+    <Reveal of={JSON.stringify([filter, layout])} ready={!isPlaceholderData}>
+      {layout === "files" ? <DocumentFiles rows={data} /> : layout === "tree" ? <DocumentTree rows={data} /> : <DocumentTable rows={data} people={people} total={total} />}
+      <LoadMore loaded={data.length} hasMore={!!hasNextPage} loading={isFetchingNextPage} onLoadMore={() => void fetchNextPage()} />
+    </Reveal>
+  );
+}
+
+const kindOptions = (total: number, byKind: Partial<Record<BandKind, number>> | undefined) => [
+  { value: "all" as const, label: "All", count: total || undefined },
+  ...KINDS.map((b) => ({ value: b, label: bandLabel[b], count: byKind?.[b] })),
+];
+
+type KindTabsProps = { value: Browse["kind"]; onChange: (kind: Browse["kind"]) => void; total: number; focusWantedRef: RefObject<boolean> };
+
+/** The kinds as tabs over a listing. After a card was opened they take the focus, so a keyboard user lands on the chosen kind. */
+function KindTabs({ value, onChange, total, focusWantedRef }: KindTabsProps) {
+  const byKind = useOverview().data?.documents.byBand;
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusWantedRef.current) return;
+    focusWantedRef.current = false;
+    tabs.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+  }, [focusWantedRef]);
+  return (
+    <div ref={tabs} className="max-w-full overflow-x-auto">
+      <Segmented label="Kind" value={value} onChange={onChange} options={kindOptions(total, byKind)} />
+    </div>
+  );
+}
+
+type Search = { q: string; status: DocStatus | "all"; onQuery: (q: string) => void; onStatus: (status: DocStatus | "all") => void };
+
+function SearchFields({ q, status, onQuery, onStatus }: Search) {
+  return (
+    <>
+      <div className="w-full sm:w-72">
+        <label htmlFor="doc-q" className="sr-only">Search documents</label>
+        <Input id="doc-q" value={q} onChange={(e) => onQuery(e.target.value)} placeholder="Code, title, name or folder" className="h-10" />
+      </div>
+      <div className="w-40">
+        <label htmlFor="doc-status" className="sr-only">Status</label>
+        <Select id="doc-status" value={status} onChange={(e) => onStatus(e.target.value as DocStatus | "all")}>
+          <option value="all">Any status</option>
+          <option value="current">Current</option>
+          <option value="obsolete">Obsolete</option>
+          <option value="unknown">Unknown</option>
+        </Select>
+      </div>
+    </>
+  );
+}
+
+function useDocumentsSummary() {
+  const counts = useOverview().data?.documents;
+  const { data: all } = useDocuments({});
   const sources = useSources(useIsAdmin());
   const total = counts?.indexed ?? 0;
-  const countBand = (b: BandKind) => counts?.byBand[b];
-  const overdue = data?.filter((d) => d.reviewDueAt && d.status === "current" && daysUntil(d.reviewDueAt) < 0).length ?? 0;
+  const overdue = all?.filter(isOverdue).length ?? 0;
+  const from = sources.data ? ` from ${sources.data.length} sources` : "";
+  const subline = counts ? `${total} indexed${from}. ${overdue} ${overdue === 1 ? "is" : "are"} past their review date.` : "Everything Atlas has indexed, with where each value came from.";
+  return { total, subline };
+}
+
+export function DocumentsScreen() {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<DocStatus | "all">("all");
+  const query = useSettled(q.trim());
+  const { kind, layout, go } = useBrowse(!!query || status !== "all");
+  const openedFrom = useRef<DOMRect | null>(null);
+  const { total, subline } = useDocumentsSummary();
+  const focusTabsRef = useRef(false);
+  const [switched, setSwitched] = useState(false);
+  const openKind = (k: BandKind, from: DOMRect) => { openedFrom.current = from; focusTabsRef.current = true; setSwitched(true); go({ kind: k, layout: "rows" }); };
+  const changeView = (v: Layout) => { setSwitched(true); go(v === "overview" ? { kind: "all", layout: v } : { layout: v }); };
 
   return (
     <Canvas>
-      <PageHeader
-        title="Documents"
-        subline={counts ? `${total} indexed${sources.data ? ` from ${sources.data.length} sources` : ""}. ${overdue} of the documents listed ${overdue === 1 ? "is" : "are"} past their review date.` : "Everything Atlas has indexed, with where each value came from."}
-      />
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <div className="w-full sm:w-72">
-          <label htmlFor="doc-q" className="sr-only">Search documents</label>
-          <Input id="doc-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code, title, name or folder" className="h-8" />
+      <PageHeader title="Documents" subline={subline} />
+      <div className="mt-6 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchFields q={q} status={status} onQuery={setQ} onStatus={setStatus} />
+          <Segmented label="View" value={layout} onChange={changeView} className="max-w-full overflow-x-auto sm:ml-auto" options={[...LAYOUTS]} />
         </div>
-        <Segmented
-          label="Kind"
-          value={band}
-          onChange={setBand}
-          className="max-w-full overflow-x-auto"
-          options={[
-            { value: "all", label: "All", count: total || undefined },
-            ...(["procedure", "manual", "norm", "erp"] as BandKind[]).map((b) => ({ value: b, label: bandLabel[b], count: countBand(b) })),
-          ]}
-        />
-        <div className="w-40">
-          <label htmlFor="doc-status" className="sr-only">Status</label>
-          <Select id="doc-status" value={status} onChange={(e) => setStatus(e.target.value as DocStatus | "all")}>
-            <option value="all">Any status</option>
-            <option value="current">Current</option>
-            <option value="obsolete">Obsolete</option>
-            <option value="unknown">Unknown</option>
-          </Select>
-        </div>
-        <span className="ml-auto text-small text-muted num" aria-live="polite">{data ? `${data.length} loaded` : ""}</span>
+        {layout !== "overview" && <KindTabs value={kind} onChange={(k) => go({ kind: k })} total={total} focusWantedRef={focusTabsRef} />}
       </div>
-      <div className="mt-5">
+      <div className="mt-6">
         <PeopleNamesError />
-        {isPending ? <LoadingRows rows={8} pitch="h-14" /> : isError ? <ErrorState what="documents" onRetry={() => refetch()} />
-          : <DocumentTable rows={data} people={people} total={total} />}
-        {data && <LoadMore loaded={data.length} hasMore={!!hasNextPage} loading={isFetchingNextPage} onLoadMore={() => void fetchNextPage()} />}
+        {layout === "overview" ? <OpensFrom key="overview" originRef={openedFrom} switched={switched}><Overview onOpen={openKind} /></OpensFrom>
+          : <OpensFrom key="listing" originRef={openedFrom} switched={switched}><Listing filter={{ q: query, band: kind, status }} layout={layout} total={total} /></OpensFrom>}
       </div>
     </Canvas>
   );
@@ -114,11 +194,6 @@ export function DocumentScreen({ id }: { id: string }) {
   const from = params.get("from");
   const hl = params.get("hl")?.split(",").map(Number);
   const { data: doc, isPending, isError, refetch } = useDocument(id);
-  const related = useRelated(id);
-  const { data: sources } = useSources(useIsAdmin());
-  const people = usePeopleMap();
-  const canEdit = useCanEditMetadata();
-  const owner = doc?.ownerId ? people.get(doc.ownerId) ?? null : null;
 
   if (isError) return <Canvas><ErrorState what="this document" onRetry={() => refetch()} /></Canvas>;
 
@@ -140,28 +215,43 @@ export function DocumentScreen({ id }: { id: string }) {
             />
           ) : <NoPreview doc={doc} />}
       </section>
-      <aside aria-label="Document details" className="border-border bg-ground lg:h-[calc((100dvh-66px)/var(--content-zoom))] lg:w-[360px] lg:flex-none lg:overflow-y-auto lg:border-l">
-        {isPending ? <div className="p-5"><LoadingRows rows={6} pitch="h-9" /></div> : (
-          <>
-            <DocumentHeader doc={doc} owner={owner} backHref={from ? `/ask/${from}` : undefined} />
-            <DetailSection title="Metadata" aside={canEdit ? <EditMetadata doc={doc} /> : <span className="text-small text-muted">and where each value came from</span>}>
-              <PeopleNamesError />
-              <MetadataList rows={doc.provenance} people={people} />
-            </DetailSection>
-            <DetailSection title={`Revisions (${doc.versions.length})`}><Revisions versions={doc.versions} current={doc.currentVersionId} /></DetailSection>
-            <DetailSection title="Related">
-              {related.isPending ? <LoadingRows rows={2} pitch="h-8" /> : related.isError ? <ErrorState what="related documents" onRetry={() => related.refetch()} />
-                : <RelatedDocs items={related.data} />}
-            </DetailSection>
-            <DetailSection title="Location">
-              <Location path={doc.path} source={sources?.find((s) => s.id === doc.sourceId)?.name ?? ""} />
-            </DetailSection>
-            <DeleteDocument doc={doc} />
-            <p className="px-5 pb-6 pt-4 text-small text-muted num">rev.{revOf(doc)}, {doc.versions.find((v) => v.id === doc.currentVersionId)?.pages} pages{LANGUAGE_NAMES[doc.language] ? `, ${LANGUAGE_NAMES[doc.language]}` : ""}</p>
-          </>
-        )}
+      <aside aria-label="Document details" className="animate-[drawer-in_620ms_var(--ease-drawer)_both] border-border bg-ground lg:h-[calc((100dvh-66px)/var(--content-zoom))] lg:w-[360px] lg:flex-none lg:overflow-y-auto lg:border-l">
+        {isPending ? <div className="p-5"><LoadingRows rows={6} pitch="h-9" /></div> : <DocumentColumn doc={doc} backHref={from ? `/ask/${from}` : undefined} />}
       </aside>
     </div>
+  );
+}
+
+/** Used rarely, so folded: older revisions, linked documents and where the file lives. */
+function FoldedFacts({ doc }: { doc: Document }) {
+  const related = useRelated(doc.id);
+  const { data: sources } = useSources(useIsAdmin());
+  return (
+    <div className="flex flex-col border-t border-rule px-5 py-3">
+      <Disclosure title="Revisions" aside={String(doc.versions.length)}><Revisions versions={doc.versions} current={doc.currentVersionId} /></Disclosure>
+      <Disclosure title="Related" aside={related.data ? String(related.data.length) : undefined}>
+        {related.isPending ? <LoadingRows rows={2} pitch="h-8" /> : related.isError ? <ErrorState what="related documents" onRetry={() => related.refetch()} />
+          : <RelatedDocs items={related.data} />}
+      </Disclosure>
+      <Disclosure title="Location"><Location path={doc.path} source={sources?.find((s) => s.id === doc.sourceId)?.name ?? ""} /></Disclosure>
+    </div>
+  );
+}
+
+function DocumentColumn({ doc, backHref }: { doc: Document; backHref?: string }) {
+  const people = usePeopleMap();
+  const owner = doc.ownerId ? people.get(doc.ownerId) ?? null : null;
+  const language = LANGUAGE_NAMES[doc.language];
+  return (
+    <>
+      <DocumentHeader doc={doc} owner={owner} backHref={backHref} actions={<DocumentActions doc={doc} />} />
+      <DetailSection title="Metadata">
+        <PeopleNamesError />
+        <MetadataList rows={doc.provenance} people={people} />
+      </DetailSection>
+      <FoldedFacts doc={doc} />
+      <p className="px-5 pt-4 pb-6 text-small text-muted num">rev.{revOf(doc)}, {doc.versions.find((v) => v.id === doc.currentVersionId)?.pages} pages{language ? `, ${language}` : ""}</p>
+    </>
   );
 }
 

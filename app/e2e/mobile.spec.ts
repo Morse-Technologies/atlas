@@ -13,7 +13,7 @@ test.describe.serial("Atlas on a phone", () => {
     await page.getByRole("button", { name: "Ask", exact: true }).click();
     await expect(page.getByText("According to the document").first()).toBeVisible();
 
-    await page.goto("/documents");
+    await page.goto("/documents?view=rows");
     // On a phone the table gives way to a list: only a link by role skips the hidden table cells.
     await expect(page.getByRole("link", { name: /PNT-014-rev3/ })).toBeVisible();
   });

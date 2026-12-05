@@ -31,7 +31,8 @@ type WatchTarget struct {
 	Root     string
 }
 
-// WatchTargets lists the active folder sources of every tenant on this host.
+// WatchTargets lists the active folder sources of every tenant on this host. The upload folder is not one: every
+// upload asks for its own scan, and it lives on a volume the watcher does not mount.
 func (m *Module) WatchTargets(ctx context.Context) ([]WatchTarget, error) {
 	tenants, err := access.ListTenants(ctx, m.DB.Pool)
 	if err != nil {
@@ -53,7 +54,7 @@ func (m *Module) tenantWatchTargets(ctx context.Context, tenantID uuid.UUID) ([]
 	err := m.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		list, err := List(ctx, tx)
 		for _, s := range list {
-			if s.Status == StatusActive {
+			if s.Status == StatusActive && s.Kind != KindUpload {
 				out = append(out, WatchTarget{TenantID: tenantID, SourceID: s.ID, Root: s.Root})
 			}
 		}
@@ -79,7 +80,9 @@ func (m *Module) watchFolder(ctx context.Context, t WatchTarget) error {
 	}
 	defer w.Close()
 	if err := addTree(w, t.Root); err != nil {
-		return err
+		// Returning it would stop every other folder's watcher too; the next reload tries this one again.
+		m.Logger.Warn("folder not watched", "root", t.Root, log.Err(err))
+		return nil
 	}
 	settle := newDebouncer(settleDelay, func(path string) { m.enqueueFetch(ctx, t, path) })
 	return m.processEvents(ctx, watchLoop{watcher: w, settle: settle, root: t.Root})

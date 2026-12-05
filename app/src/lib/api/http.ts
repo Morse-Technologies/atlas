@@ -204,6 +204,7 @@ export const httpApi: AtlasApi = {
   peopleNames: () => list("/people"),
   peoplePage: (cursor) => page<Person>("/users", {}, cursor),
   updateRoles: (id, roles, key) => json(`/users/${id}/roles`, { method: "PATCH", body: { roles }, key }),
+  updatePlacement: (id, placement, key) => json(`/users/${id}/placement`, { method: "PATCH", body: placement, key }),
   createUser: (input) => json("/users", { method: "POST", body: input }),
   resetPassword: (id) => json(`/users/${id}/password-reset`, { method: "POST" }),
   resetSecondFactor: (id) => json(`/users/${id}/totp-reset`, { method: "POST" }),

@@ -57,6 +57,7 @@ const CASES = {
   peopleNames: { http: "GET", path: "/api/v1/people", reply: [], run: () => httpApi.peopleNames() },
   peoplePage: { http: "GET", path: "/api/v1/users", reply: [], run: () => httpApi.peoplePage() },
   updateRoles: { http: "PATCH", path: "/api/v1/users/u1/roles", reply: { id: "u1" }, run: () => httpApi.updateRoles("u1", ["viewer"]) },
+  updatePlacement: { http: "PATCH", path: "/api/v1/users/u1/placement", reply: { id: "u1" }, run: () => httpApi.updatePlacement("u1", { department: "IT", managerId: null }) },
   createUser: { http: "POST", path: "/api/v1/users", reply: { person: {}, password: "p", totp_uri: null }, status: 201, run: () => httpApi.createUser({ name: "n", email: "e@x.test", roles: ["viewer"], secondFactor: false }) },
   resetPassword: { http: "POST", path: "/api/v1/users/u1/password-reset", reply: { password: "p" }, run: () => httpApi.resetPassword("u1") },
   resetSecondFactor: { http: "POST", path: "/api/v1/users/u1/totp-reset", reply: { totp_uri: "u" }, run: () => httpApi.resetSecondFactor("u1") },

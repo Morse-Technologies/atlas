@@ -39,6 +39,22 @@ DELETE FROM access.user_roles WHERE user_id = @user_id;
 -- name: LockAdmins :many
 SELECT user_id FROM access.user_roles WHERE role = 'admin' FOR UPDATE;
 
+-- name: SetPlacement :execrows
+UPDATE access.users SET department = @department, manager_id = @manager_id WHERE id = @id;
+
+-- Serializes changes of who reports to whom, so two of them cannot form a loop together.
+-- name: LockReporting :exec
+SELECT pg_advisory_xact_lock(hashtextextended('access.reporting', 0));
+
+-- Whether user_id is manager_id or anyone above them.
+-- name: ReportsThrough :one
+WITH RECURSIVE chain AS (
+  SELECT u.id, u.manager_id FROM access.users u WHERE u.id = @manager_id
+  UNION
+  SELECT u.id, u.manager_id FROM access.users u JOIN chain c ON u.id = c.manager_id
+)
+SELECT EXISTS (SELECT 1 FROM chain WHERE chain.id = @user_id::uuid) AS found;
+
 -- name: DeleteUser :execrows
 DELETE FROM access.users WHERE id = @id;
 

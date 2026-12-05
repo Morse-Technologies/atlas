@@ -1,7 +1,8 @@
 "use client";
+import { PromptComposer } from "ravennight/src/components/verticals/PromptComposer";
 import Link from "next/link";
-import { ArrowUp, BookOpen, Check, ChevronDown, Copy, RotateCcw, Square, ThumbsDown, ThumbsUp } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { BookOpen, Check, ChevronDown, Copy, RotateCcw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { gsap } from "gsap";
 import { reduced } from "@/lib/motion";
 import type { Answer, BandKind, Citation, ConversationSummary, Document, PersonName } from "@/lib/api/types";
@@ -17,49 +18,16 @@ const viewerHref = (c: Citation, conversationId?: string) =>
   `/documents/${c.documentId}?page=${c.page}&cite=${c.n}${c.bbox ? `&hl=${c.bbox.x},${c.bbox.y},${c.bbox.w},${c.bbox.h}` : ""}${conversationId ? `&from=${conversationId}` : ""}`;
 
 /* Composer: a floating rounded field, like a messaging app ----------------------------------------- */
-export function AskComposer({
-  value, onChange, onSubmit, onStop, busy, autoFocus, large, placeholder = "Ask about a procedure, a policy or a norm",
-}: {
+export function AskComposer({ placeholder = "Ask about a procedure, a policy or a norm", ...props }: {
   value: string; onChange: (v: string) => void; onSubmit: () => void; onStop?: () => void; busy?: boolean;
-  autoFocus?: boolean; large?: boolean; placeholder?: string;
+  autoFocus?: boolean; placeholder?: string;
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
-  }, [value]);
-  const send = () => { if (value.trim() && !busy) onSubmit(); };
+  const hint = <span data-hint className="hidden items-center gap-1 sm:inline-flex"><Kbd>↵</Kbd> send <span aria-hidden className="mx-1 h-3 w-px bg-border" /><Kbd>⇧</Kbd><Kbd>↵</Kbd> new line</span>;
+  // Shortcuts matter to somebody who is typing: they show while the field has the focus.
   return (
-    <form
-      onSubmit={(e) => { e.preventDefault(); send(); }}
-      className="rounded-[26px] border border-control bg-surface shadow-[0_2px_12px_rgb(14_18_16/0.06)] transition-[border-color] duration-[var(--dur-2)] ease-out focus-within:border-accent"
-    >
-      <label htmlFor="ask-input" className="sr-only">Your question</label>
-      <textarea
-        id="ask-input" ref={ref} autoFocus={autoFocus} rows={1} value={value} placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-        className={cn("block w-full resize-none bg-transparent px-5 text-text caret-accent outline-none placeholder:text-faint", large ? "pt-4 text-section leading-7" : "pt-3.5 text-section")}
-      />
-      <div className="flex items-center justify-end gap-3 px-2.5 pb-2.5">
-        <div className="flex items-center gap-2 text-small text-muted">
-          <span className="hidden items-center gap-1 sm:inline-flex"><Kbd>↵</Kbd> send <span aria-hidden className="mx-1 h-3 w-px bg-border" /><Kbd>⇧</Kbd><Kbd>↵</Kbd> new line</span>
-          {busy && onStop ? (
-            <button type="button" onClick={onStop} aria-label="Stop answering"
-              className="hit-slop grid size-9 place-items-center rounded-full bg-active text-text transition-transform duration-[var(--dur-1)] active:scale-95">
-              <Square className="size-3.5 fill-current" />
-            </button>
-          ) : (
-            <button type="submit" aria-label="Ask" disabled={!value.trim() || busy}
-              className="hit-slop grid size-9 place-items-center rounded-full bg-primary text-on-primary transition-[transform,opacity] duration-[var(--dur-1)] active:scale-95 disabled:opacity-30">
-              {busy ? <Spinner className="text-on-primary" /> : <ArrowUp className="size-[18px]" strokeWidth={2.2} />}
-            </button>
-          )}
-        </div>
-      </div>
-    </form>
+    <div className="[&:not(:focus-within)_[data-hint]]:invisible">
+      <PromptComposer {...props} id="ask-input" label="Your question" sendLabel="Ask" stopLabel="Stop answering" placeholder={placeholder} hint={hint} />
+    </div>
   );
 }
 
@@ -84,7 +52,7 @@ function AnswerText({
     const fresh = Array.from(words).slice(shown.current);
     shown.current = words.length;
     if (!streaming || !fresh.length || reduced()) return;
-    gsap.fromTo(fresh, { opacity: 0, y: 4 }, { opacity: 1, y: 0, duration: 0.35, ease: "power2.out", stagger: 0.015, clearProps: "transform" });
+    gsap.fromTo(fresh, { opacity: 0, y: 4 }, { opacity: 1, y: 0, duration: 0.46, ease: "power2.out", clearProps: "transform" });
   }, [text, streaming]);
   return (
     <div ref={box} className="space-y-3 text-[16px] leading-[1.7]" aria-live="polite" aria-busy={streaming}>
@@ -132,7 +100,7 @@ function IconAction({ label, onClick, children, pressed }: { label: string; onCl
   return (
     <Tooltip label={label}>
       <button type="button" onClick={onClick} aria-label={label} aria-pressed={pressed}
-        className={cn("hit-slop grid size-8 place-items-center rounded-full text-muted transition-[background-color,color,transform] duration-[var(--dur-1)] ease-out hover:bg-raised hover:text-text active:scale-90 [&_svg]:size-4",
+        className={cn("hit-slop grid size-10 place-items-center rounded-full text-muted transition-[background-color,color,transform] duration-[var(--dur-1)] ease-out hover:bg-raised hover:text-text active:scale-90 [&_svg]:size-4",
           pressed && "bg-raised text-text")}>
         {children}
       </button>
@@ -179,7 +147,7 @@ export function AssistantMessage({
 
         {notes.length > 0 && (
           <ul className="mt-4 space-y-2">
-            {notes.map((n, i) => <li key={i} className="rounded-card border border-border px-3.5 py-2.5 text-body">{n}</li>)}
+            {notes.map((n, i) => <li key={i} className="border-l-2 border-border py-0.5 pl-3 text-body text-muted">{n}</li>)}
           </ul>
         )}
 
@@ -201,7 +169,7 @@ export function AssistantMessage({
               })}
             </ul>
             <button type="button" onClick={() => setQuotes((q) => !q)} aria-expanded={quotes}
-              className="hit-slop relative mt-2.5 inline-flex min-h-6 items-center gap-1 text-small text-muted transition-colors hover:text-text">
+              className="hit-slop relative mt-2.5 inline-flex min-h-10 items-center gap-1 text-small text-muted transition-colors hover:text-text">
               <ChevronDown className={cn("size-3.5 transition-transform duration-[var(--dur-2)] ease-out", quotes && "rotate-180")} />
               {quotes ? "Hide the quoted passages" : "Show the quoted passages"}
             </button>
@@ -225,7 +193,7 @@ export function AssistantMessage({
         {answer && (
           <div className="mt-4 flex flex-wrap items-center gap-1">
             {answer.outcome === "answered" && first && firstDoc && (
-              <Link href={viewerHref(first, conversationId)} className={cn(buttonStyles({ variant: "primary", size: "sm" }), "mr-2 rounded-full px-3")}>
+              <Link href={viewerHref(first, conversationId)} className={cn(buttonStyles({ variant: "outline" }), "mr-2 rounded-full px-4")}>
                 <BookOpen />Open {docLabel(firstDoc)} p.{first.page}
               </Link>
             )}
@@ -299,7 +267,7 @@ function useBandsIn(ref: React.RefObject<HTMLElement | null>, ready: boolean) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!ready || !el || reduced()) return;
-    const ctx = gsap.context(() => gsap.from(el.querySelectorAll("[data-band]"), { x: -16, opacity: 0, duration: 0.5, ease: "power3.out", stagger: 0.06, clearProps: "transform,opacity" }), el);
+    const ctx = gsap.context(() => gsap.from(el.querySelectorAll("[data-band]"), { x: -16, opacity: 0, duration: 0.65, ease: "power3.out", clearProps: "transform,opacity" }), el);
     return () => ctx.revert();
   }, [ref, ready]);
 }

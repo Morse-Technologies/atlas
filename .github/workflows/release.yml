@@ -33,7 +33,9 @@ jobs:
           docker build --target prod --build-arg VERSION="$version" -t "$REGISTRY/atlas:$version" server
           docker push "$REGISTRY/atlas:$version"
       - name: Build and push the web image
+        env:
+          RAVENNIGHT_TOKEN: ${{ secrets.RAVENNIGHT_TOKEN }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          docker build -t "$REGISTRY/atlas-web:$version" app
+          docker build --secret id=ravennight_token,env=RAVENNIGHT_TOKEN -t "$REGISTRY/atlas-web:$version" app
           docker push "$REGISTRY/atlas-web:$version"

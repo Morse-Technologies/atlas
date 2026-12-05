@@ -2,12 +2,12 @@
 // TanStack Query hooks over AtlasApi, one block per bounded context. Screens only call these.
 // Reads are stale-while-revalidate (cached data shows at once, refetches quietly); writes are optimistic,
 // carry an idempotency key (retries reuse it), and confirm with a toast that can undo.
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
-import { toast } from "sonner";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { canOpenScreen, hasAnyRole } from "@/features/shell/screenAccess";
 import { api } from "@/lib/api";
-import type { Answer, Citation, Document, DocumentFilter, IngestionRun, MetadataPatch, NewSource, Page, PasswordChange, Person, ProFeature, Role, Settings, SettingsPatch, Source, SourceAccessInput } from "@/lib/api";
+import type { Answer, Citation, Document, DocumentFilter, IngestionRun, MetadataPatch, NewSource, Page, PasswordChange, Person, Placement, ProFeature, Role, Settings, SettingsPatch, Source, SourceAccessInput } from "@/lib/api";
 
 /** A list read page by page: `rows` is every row loaded so far, and `fetchNextPage` loads the next 50. */
 export function useRows<T>(queryKey: unknown[], read: (cursor?: string) => Promise<Page<T>>, enabled = true) {
@@ -15,6 +15,8 @@ export function useRows<T>(queryKey: unknown[], read: (cursor?: string) => Promi
     queryKey, enabled, queryFn: ({ pageParam }) => read(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    // a new filter keeps the old rows on screen until its own arrive
+    placeholderData: keepPreviousData,
     select: (data) => data.pages.flatMap((p) => p.items),
   });
 }
@@ -73,15 +75,27 @@ export function useCanOpenScreen() {
   return useCallback((href: string) => canOpenScreen(roles ?? NO_ROLES, href), [roles]);
 }
 const NO_ROLES: readonly Role[] = [];
+/** People change rarely, and every change made here refreshes them at once. */
+const PEOPLE_FRESH_MS = 5 * 60_000;
 // shortcut: loads every row, for the screens that look people up by id; replace with per-id fetches if lists pass a few thousand.
-export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: api.people });
-export const usePeopleNames = () => useQuery({ queryKey: ["people", "names"], queryFn: api.peopleNames });
+export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: api.people, staleTime: PEOPLE_FRESH_MS });
+export const usePeopleNames = () => useQuery({ queryKey: ["people", "names"], queryFn: api.peopleNames, staleTime: PEOPLE_FRESH_MS });
 export const usePeoplePages = () => useRows(["people", "pages"], (cursor) => api.peoplePage(cursor));
 export function useUpdateRoles() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, roles, key }: { id: string; roles: Role[]; key: string }) => api.updateRoles(id, roles, key),
     onMutate: ({ id, roles }) => patchList<Person>(qc, ["people"], { id, patch: { roles } }),
+    onError: (_e, _v, rollback) => rollback?.(),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["people"] }),
+  });
+}
+
+export function useUpdatePlacement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, placement, key }: { id: string; placement: Placement; key: string }) => api.updatePlacement(id, placement, key),
+    onMutate: ({ id, placement }) => patchList<Person>(qc, ["people"], { id, patch: placement }),
     onError: (_e, _v, rollback) => rollback?.(),
     onSettled: () => qc.invalidateQueries({ queryKey: ["people"] }),
   });
@@ -168,6 +182,22 @@ export function useFeedback() {
 // shortcut: loads every row for id lookups; replace with per-id fetches if lists pass a few thousand.
 export const useDocuments = (filter: DocumentFilter) =>
   useQuery({ queryKey: ["documents", filter], queryFn: () => api.documents(filter), placeholderData: (prev) => prev });
+const TYPING_PAUSE_MS = 250;
+/** The value once it has stopped changing for a moment. */
+export function useSettled(value: string) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), TYPING_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+/** The first page of documents matching what is being typed; nothing is asked until there is text and the typing pauses. */
+export function useDocumentMatches(query: string) {
+  const q = useSettled(query.trim());
+  return useQuery({ queryKey: ["documents", "matches", q], enabled: !!q, placeholderData: (prev) => prev,
+    queryFn: () => api.documentsPage({ q }).then((page) => page.items) });
+}
 export const useDocumentsPages = (filter: DocumentFilter) => useRows(["documents", "pages", filter], (cursor) => api.documentsPage(filter, cursor));
 export function useDocument(id: string) {
   const qc = useQueryClient();

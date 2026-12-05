@@ -1,0 +1,104 @@
+/* Ravens Night classes its components expect but that live in the library's own src/index.css (not exported). */
+
+@supports (corner-shape: squircle) {
+  *, *::before, *::after {
+    corner-shape: squircle;
+  }
+
+  /* True circles and round pills opt out of the global squircle. */
+  .rn-circle, .rn-circle::before, .rn-circle::after,
+  .rn-round, .rn-round::before, .rn-round::after,
+  .rounded-full, .rounded-full::before, .rounded-full::after {
+    corner-shape: round;
+  }
+
+  /* A squircle reads tighter than an arc, so Atlas cards and controls get a larger radius. */
+  .rounded-card { border-radius: 12px; }
+  .rounded-control { border-radius: 9px; }
+}
+
+.rn-round {
+  border-radius: 9999px;
+}
+
+.rn-scroll-hide {
+  scrollbar-width: none;
+}
+
+.rn-scroll-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* One rhythm for every table. These rules are unlayered on purpose: they win over any utility on a cell. */
+table th { height: var(--head-height); padding-inline: var(--pad-cell-x); font-size: var(--head-text); font-weight: 600; }
+table td { padding: var(--pad-cell-y) var(--pad-cell-x); }
+/* A note spanning the row belongs to the row above it. */
+table td[colspan] { padding-top: 0; }
+
+/* No pointer to hover with: a closed tooltip would only widen the page. Its text still describes the control. */
+@media (hover: none), (max-width: 767px) {
+  [role="tooltip"] { display: none !important; }
+}
+
+/* On a phone a wide table reads as stacked rows, each cell saying its column. */
+@media (max-width: 767px) {
+  .stack-rows thead { display: none; }
+  .stack-rows :is(table, tbody, tr) { display: block; }
+  .stack-rows tr { padding-block: var(--pad-row); }
+  .stack-rows td { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 4px; }
+  .stack-rows td[data-label]::before { content: attr(data-label); flex: none; color: var(--muted); }
+}
+
+/* Links dressed as buttons: they only carry classes, so the library's data-style colours are repeated here. */
+.rn-btn.rn-link-primary { background-color: var(--accent); border-color: transparent; color: var(--fg-on-accent); }
+.rn-btn.rn-link-primary[data-hover] { background-color: var(--accent-hover); }
+.rn-btn.rn-link-outline { border-color: var(--border-strong); }
+.rn-btn.rn-link-ghost { border-color: transparent; }
+
+/* Destructive actions that ask for red by class: the library's button colours would otherwise win. */
+.rn-btn.bg-negative,
+.rn-btn[class*="pill-negative-ink"] {
+  background-color: rgb(var(--status-danger) / 0.12);
+  border-color: rgb(var(--status-danger) / 0.45);
+  color: var(--pill-negative-ink);
+}
+
+/* The page is one moving field of the palette: it sits behind everything, so canvas and frame let it through.
+   Only transform animates, so the browser composites it without repainting. */
+:root[data-theme] .rn-page-canvas, :root[data-theme] .rn-app-frame { background: transparent; }
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 34% at 30% 30%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 70%),
+    radial-gradient(34% 32% at 74% 66%, color-mix(in srgb, var(--palette-brand-500) 16%, transparent), transparent 70%),
+    radial-gradient(30% 28% at 62% 18%, color-mix(in srgb, var(--palette-brand-800) 12%, transparent), transparent 70%);
+  animation: atlas-drift 28s ease-in-out infinite alternate;
+}
+
+@keyframes atlas-drift {
+  from { transform: translate3d(-5%, -3%, 0) scale(1); }
+  to { transform: translate3d(5%, 4%, 0) scale(1.1); }
+}
+
+/* The last seventh of the window fades the page out. Overlays, toasts, the rail, the phone dock and the question
+   box sit above it: they have to stay readable at the foot of the screen. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0;
+  height: calc(100dvh / 7);
+  z-index: 40;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--ground));
+}
+
+.rn-sidebar-surface, nav.rn-surface-menu.fixed { z-index: 41; }
+
+@media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
+}

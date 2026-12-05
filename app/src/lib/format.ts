@@ -10,6 +10,7 @@ const num = new Intl.NumberFormat("en-GB");
 export const fmtDate = (iso: string | null) => (iso ? date.format(new Date(iso)).replace("Sept", "Sep") : "n/a");
 export const fmtDayMonth = (iso: string) => dateShort.format(new Date(iso)).replace("Sept", "Sep");
 export const fmtTime = (iso: string) => time.format(new Date(iso));
+export const fmtWhen = (iso: string) => `${fmtDate(iso)}, ${fmtTime(iso)}`;
 export const fmtWeekday = (iso: string) => weekday.format(new Date(iso));
 export const fmtNum = (n: number) => num.format(n);
 export const fmtSeconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;

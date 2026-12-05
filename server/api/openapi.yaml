@@ -453,6 +453,16 @@ paths:
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Person" } } } }
         default: { $ref: "#/components/responses/Problem" }
+  /api/v1/users/{id}/placement:
+    patch:
+      operationId: updatePlacement
+      description: Sets the department and manager of an account. A manager that would close a loop is refused.
+      x-atlas-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlacementUpdate" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Person" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /api/v1/users/{id}/password-reset:
     post:
       operationId: resetUserPassword
@@ -647,13 +657,14 @@ components:
     Role: { type: string, enum: [viewer, editor_metadata, curator, organizer_approver, admin, auditor] }
     Person:
       type: object
-      required: [id, name, email, department, roles, is_active, last_active_at, hue, must_change_password]
+      required: [id, name, email, department, manager_id, roles, is_active, last_active_at, hue, must_change_password]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         email: { type: string }
         must_change_password: { type: boolean, description: "The password was set by someone else; only changing it is allowed until then" }
         department: { type: string }
+        manager_id: { type: [string, "null"], format: uuid, description: "Who this person reports to" }
         roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
         is_active: { type: boolean }
         last_active_at: { type: [string, "null"], format: date-time }
@@ -701,6 +712,12 @@ components:
       required: [totp_uri]
       properties:
         totp_uri: { type: string, description: "Authenticator-app link, shown once" }
+    PlacementUpdate:
+      type: object
+      required: [department, manager_id]
+      properties:
+        department: { type: string, maxLength: 80 }
+        manager_id: { type: [string, "null"], format: uuid }
     RolesUpdate:
       type: object
       required: [roles]

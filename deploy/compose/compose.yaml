@@ -211,6 +211,7 @@ services:
     image: atlas-web:dev
     build:
       context: ../../app
+      secrets: [ravennight_token]
       args:
         NEXT_PUBLIC_ATLAS_EDITION: ${ATLAS_EDITION:-core}
         NEXT_PUBLIC_ATLAS_API: live
@@ -375,6 +376,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+
+# Read access to the private ravennight repository, only while the web image is built.
+secrets:
+  ravennight_token:
+    environment: RAVENNIGHT_TOKEN
 
 networks:
   core: {}

@@ -18,6 +18,7 @@ type recordingAccounts struct {
 	newUser     access.NewUser
 	deleted     uuid.UUID
 	roleChange  access.RoleChange
+	placement   access.Placement
 	nextCursor  uuid.UUID
 	credentials access.Credentials
 	failWith    error
@@ -40,6 +41,11 @@ func (r *recordingAccounts) DeleteUser(_ context.Context, _ access.Principal, id
 func (r *recordingAccounts) UpdateRoles(_ context.Context, _ access.Principal, change access.RoleChange) (access.User, error) {
 	r.roleChange = change
 	return access.User{ID: change.UserID, Roles: change.Roles}, r.failWith
+}
+
+func (r *recordingAccounts) UpdatePlacement(_ context.Context, _ access.Principal, placement access.Placement) (access.User, error) {
+	r.placement = placement
+	return access.User{ID: placement.UserID, Department: placement.Department, ManagerID: placement.ManagerID}, r.failWith
 }
 
 func (r *recordingAccounts) ListUsers(context.Context, access.Principal, access.Page) ([]access.User, uuid.UUID, error) {
@@ -113,6 +119,20 @@ func TestUpdateRolesReplacesTheRolesOfThatAccount(t *testing.T) {
 	person := Person(res.(UpdateRoles200JSONResponse))
 	if err != nil || accounts.roleChange.UserID != target || person.Roles[0] != "auditor" {
 		t.Fatalf("change=%+v person=%+v err=%v", accounts.roleChange, person, err)
+	}
+}
+
+func TestUpdatePlacementSetsDepartmentAndManagerOfThatAccount(t *testing.T) {
+	accounts := &recordingAccounts{}
+	server, ctx, _ := adminServer(accounts)
+	target, manager := uuid.New(), uuid.New()
+	body := &PlacementUpdate{Department: "IT", ManagerId: &manager}
+
+	res, err := server.UpdatePlacement(ctx, UpdatePlacementRequestObject{Id: target, Body: body})
+
+	person := Person(res.(UpdatePlacement200JSONResponse))
+	if err != nil || accounts.placement.UserID != target || person.Department != "IT" || *person.ManagerId != manager {
+		t.Fatalf("placement=%+v person=%+v err=%v", accounts.placement, person, err)
 	}
 }
 

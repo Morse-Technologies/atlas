@@ -1,21 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Sans } from "next/font/google";
 import { Providers } from "./providers";
 import "./globals.css";
-
-const plex = IBM_Plex_Sans({
-  variable: "--font-plex",
-  subsets: ["latin", "latin-ext"],
-  weight: ["400", "500", "700"],
-});
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover", // lets env(safe-area-inset-*) carry the notch and home-bar insets
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f2f4f7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b0e0d" },
+    { media: "(prefers-color-scheme: light)", color: "#f5f6f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0c0c" },
   ],
 };
 
@@ -25,12 +18,16 @@ export const metadata: Metadata = {
   icons: { icon: "/atlas-icon.svg" },
 };
 
-// Applies the saved theme before first paint so there is no flash.
-const themeScript = `try{var t=localStorage.getItem("atlas-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}`;
+// Applies the theme before first paint so there is no flash. data-theme is always set (the library is dark
+// without it); with nothing saved it keeps following the system.
+const themeScript = `try{var d=document.documentElement,m=matchMedia("(prefers-color-scheme: dark)");
+var read=function(k){try{return localStorage.getItem(k)}catch(e){return null}};
+var apply=function(){var t=read("atlas-theme");d.dataset.theme=t==="dark"||t==="light"?t:m.matches?"dark":"light"};
+apply();m.addEventListener("change",apply)}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={plex.variable} suppressHydrationWarning>
+    <html lang="en" data-palette="graphite" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

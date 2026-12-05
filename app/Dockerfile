@@ -1,10 +1,17 @@
 # The web container (ATLAS.md §4.2): the Next.js app as a standalone server, behind Caddy on the same origin.
-# Build: docker build --build-arg NEXT_PUBLIC_ATLAS_EDITION=pro -t atlas-web app
+# Build: docker build --secret id=ravennight_token,env=RAVENNIGHT_TOKEN --build-arg NEXT_PUBLIC_ATLAS_EDITION=pro -t atlas-web app
 FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS build
 RUN corepack enable
+# git fetches the ravennight dependency, which lives in a private repository.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+# The token reaches git only for this step: it is not stored in any layer.
+RUN --mount=type=secret,id=ravennight_token,required=true \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/ravennight_token)@github.com/.insteadOf" \
+    GIT_CONFIG_VALUE_0=https://github.com/ \
+    pnpm install --frozen-lockfile
 COPY . .
 # The edition is fixed at build time: Core builds do not contain the Pro screens (src/lib/edition.ts).
 ARG NEXT_PUBLIC_ATLAS_EDITION=core

@@ -35,7 +35,12 @@ jobs:
         with:
           node-version: 22
       - run: corepack enable
+      # ravennight is a private repository: RAVENNIGHT_TOKEN is a read-only token for it.
       - run: pnpm install --frozen-lockfile
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.RAVENNIGHT_TOKEN }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
@@ -124,10 +129,16 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
         working-directory: app
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.RAVENNIGHT_TOKEN }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: app
       # A clean stack with the fake model servers: API and browser journeys, then the same with a signed Pro license.
       - run: make e2e
+        env:
+          RAVENNIGHT_TOKEN: ${{ secrets.RAVENNIGHT_TOKEN }}
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

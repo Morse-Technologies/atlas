@@ -15,6 +15,16 @@ compose_files=(-f "$root/deploy/compose/compose.yaml" -f "$root/deploy/compose/e
 compose() { docker compose --env-file "$env_file" "${compose_files[@]}" "$@"; }
 export ATLAS_E2E_API_EXEC="docker compose --env-file $root/deploy/compose/$env_file ${compose_files[*]} exec -T api"
 
+# The folder mounted at /sources is not in the repository: a fresh checkout gets the documents the journeys read.
+seed_sample_documents() {
+  local docs="$root/deploy/compose/sources/docs" golden="$root/server/testdata/golden/PNT-014-rev3.pdf"
+  [ ! -e "$docs" ] || return 0
+  mkdir -p "$docs"
+  cp "$golden" "$docs/PNT-014-rev3.pdf"
+  cp "$golden" "$docs/copia.pdf"
+  printf 'not a document' > "$docs/notes.bin" # goes to quarantine as unsupported
+}
+
 # Fails unless every container of the stack reports `healthy` (docker compose ps); the slow ones get two minutes.
 wait_until_healthy() {
   local not_healthy=""
@@ -38,6 +48,7 @@ check_metrics() {
   grep -q '^atlas_http_requests_total' <<<"$text" || { echo "api metrics lack atlas_http_requests_total"; return 1; }
 }
 
+seed_sample_documents
 echo "Starting a clean stack..."
 compose down -v --remove-orphans >/dev/null 2>&1 || true
 compose up -d --build
@@ -71,7 +82,12 @@ check_metrics
 echo "API journey ($edition)..."
 (cd "$root/server" && ATLAS_E2E_EDITION=$edition ATLAS_E2E_URL=https://localhost go test -tags e2e ./e2e -count=1)
 
-if [ "${SKIP_BROWSER:-}" != "1" ] && [ -d "$root/app/node_modules/@playwright" ]; then
+# The Pro screens are private: without them the Pro license is only exercised through the API.
+pro_screens_missing() { [ "$edition" = pro ] && [ ! -d "$root/app/src/app/(app)/dashboard" ]; }
+
+if pro_screens_missing; then
+  echo "No Pro screens in this checkout: the Pro browser journey is skipped."
+elif [ "${SKIP_BROWSER:-}" != "1" ] && [ -d "$root/app/node_modules/@playwright" ]; then
   echo "Browser journey..."
   compose down -v >/dev/null 2>&1 && compose up -d
   for _ in $(seq 1 60); do curl -fsk https://localhost/api/v1/setup >/dev/null 2>&1 && break; sleep 2; done

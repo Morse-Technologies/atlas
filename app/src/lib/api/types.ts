@@ -20,6 +20,8 @@ export interface Person {
   name: string;
   email: string;
   department: string;
+  /** Who this person reports to; null for nobody. */
+  managerId: string | null;
   roles: Role[];
   isActive: boolean;
   lastActiveAt: string | null; // ISO
@@ -27,6 +29,9 @@ export interface Person {
   /** The password was set by someone else; only changing it is allowed until then. */
   mustChangePassword: boolean;
 }
+
+/** Where a person sits in the organization. */
+export interface Placement { department: string; managerId: string | null }
 
 /** The signed-in person, with the name of their organization. */
 export interface Me extends Person { orgName: string }
@@ -363,6 +368,7 @@ export interface AtlasApi {
   peopleNames(): Promise<PersonName[]>;
   peoplePage(cursor?: string): Promise<Page<Person>>;
   updateRoles(id: string, roles: Role[], key?: string): Promise<Person>;
+  updatePlacement(id: string, placement: Placement, key?: string): Promise<Person>;
   /** No idempotency key: the answer carries secrets, so the server never replays it. */
   createUser(input: NewPerson): Promise<CreatedPerson>;
   /** One-time password for another person; they must choose their own at the next sign-in. No key: never replayed. */

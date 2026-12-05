@@ -44,6 +44,7 @@ export const auditActionLabel: Record<string, string> = {
   "user.login": "Signed in", "audit.exported": "Log exported",
   "user.created": "Person added", "user.deleted": "Person removed", "user.login_failed": "Sign-in failed", "user.logout": "Signed out",
   "user.password_changed": "Password changed", "user.password_reset": "Password reset", "user.roles_changed": "Roles changed",
+  "user.placement_changed": "Team changed",
   "user.totp_reset": "Second factor reset", "setup.completed": "Atlas set up", "settings.updated": "Settings changed",
   "alert.updated": "Alert updated", "edge.decided": "Link decided", "license.installed": "License installed",
   "license.rejected": "License refused", "audit.export_verified": "Report verified", "document.deleted": "Document deleted",

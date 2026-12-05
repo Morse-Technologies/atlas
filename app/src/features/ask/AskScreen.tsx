@@ -1,4 +1,5 @@
 "use client";
+import { Chip } from "ravennight/src/components/atoms/Chip";
 import Link from "next/link";
 import { useMod } from "@/lib/platform";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -9,12 +10,10 @@ import type { Answer, Document, PersonName } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { demo } from "@/lib/demo";
 import { Button, Kbd, Mark, Skeleton, Tooltip, buttonStyles } from "@/ui/atoms";
-import { EmptyState, ErrorState, Sheet } from "@/ui/cells";
+import { EmptyState, ErrorState, Modal } from "@/ui/cells";
 import { AskComposer, AssistantMessage, HistoryList, UserMessage } from "@/ui/organisms/Assistant";
 
 const HISTORY_SKELETON_ROWS = 5;
-const SUGGESTION_DELAY_MS = 120;
-const SUGGESTION_STAGGER_MS = 50;
 
 function useLookups() {
   const { data: docs } = useDocuments({});
@@ -93,7 +92,7 @@ export function AskScreen({ conversationId }: { conversationId?: string }) {
   const send = (q: string) => { setDraft(""); return session.submit(q); };
   const composer = (large?: boolean) => (
     <AskComposer value={draft} onChange={setDraft} onSubmit={() => send(draft)} onStop={session.reset} busy={!!streaming}
-      autoFocus={large} large={large}
+      autoFocus={large}
       placeholder={large ? "Ask about a procedure, a policy or a norm" : "Ask a follow-up, for example “and for the other site?”"} />
   );
 
@@ -105,21 +104,21 @@ export function AskScreen({ conversationId }: { conversationId?: string }) {
         {empty ? <EmptyChat composer={composer(true)} onPick={send} /> : (
           <>
             <ChatTurns conv={conv} turns={turns} session={session} lookups={lookups} onAgain={send} showLoading={!!conversationId} />
-            <div className={cn("sticky bottom-14 mx-auto w-full max-w-[760px] bg-surface px-4 pt-2 pb-4 md:static md:pb-5")}>
+            <div className={cn("sticky bottom-14 z-[41] mx-auto w-full max-w-[760px] px-4 pt-2 pb-4 md:relative md:bottom-0 md:pb-5")}>
               {composer()}
               <p className="mt-2 text-center text-small text-muted">Answers are written by AI from indexed documents only. Check the cited page before acting on them.</p>
             </div>
           </>
         )}
       </section>
-      <Sheet open={historyOpen} onOpenChange={setHistoryOpen} title="Chats" side="left" width="w-[min(320px,85vw)]">
+      <Modal open={historyOpen} onOpenChange={setHistoryOpen} title="Chats">
         <div className="p-3">
           <Link href="/ask" onClick={() => setHistoryOpen(false)} className="flex h-10 items-center gap-2 rounded-full border border-control px-3.5 text-body">
             <SquarePen className="size-4" />New chat
           </Link>
         </div>
         <div className="px-1.5 pb-6"><ChatHistory activeId={session.convId} onPick={() => setHistoryOpen(false)} /></div>
-      </Sheet>
+      </Modal>
     </div>
   );
 }
@@ -139,9 +138,9 @@ function HistoryAside({ activeId }: { activeId?: string }) {
   return (
     <aside aria-label="Chat history" className="hidden w-64 flex-none flex-col border-r border-border bg-ground md:flex">
       <div className="px-5 pt-5 pb-3">
-        <Link href="/ask" className="flex h-9 items-center justify-between gap-2 rounded-full border border-control px-3.5 text-body transition-colors duration-[var(--dur-1)] hover:bg-active/50">
+        <Link href="/ask" className="group flex h-10 items-center justify-between gap-2 rounded-full border border-control px-3.5 text-body transition-colors duration-[var(--dur-1)] hover:bg-active/50">
           <span className="inline-flex items-center gap-2"><SquarePen className="size-4" />New chat</span>
-          <span className="flex gap-0.5"><Kbd>{mod}</Kbd><Kbd>⇧</Kbd><Kbd>O</Kbd></span>
+          <span aria-hidden className="invisible flex gap-0.5 group-hover:visible group-focus-visible:visible"><Kbd>{mod}</Kbd><Kbd>⇧</Kbd><Kbd>O</Kbd></span>
         </Link>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><ChatHistory activeId={activeId} /></div>
@@ -154,17 +153,19 @@ function ChatHeader({ title, onOpenHistory }: { title: string | null; onOpenHist
   return (
     <header className="flex h-12 flex-none items-center gap-2 px-3 md:px-5">
       <Tooltip label="History">
-        <button type="button" onClick={onOpenHistory} aria-label="Open chat history"
-          className="hit-slop grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-text md:hidden">
-          <History className="size-4" />
-        </button>
+        <Button variant="ghost" size="icon" onClick={onOpenHistory} aria-label="Open chat history" className="md:hidden">
+          <History />
+        </Button>
       </Tooltip>
       {title && <h1 className="min-w-0 flex-1 truncate text-body font-medium">{title}</h1>}
-      <Tooltip label={`New chat (${mod} Shift O)`}>
-        <Link href="/ask" aria-label="New chat" className="hit-slop ml-auto grid size-8 place-items-center rounded-full text-muted hover:bg-raised hover:text-text md:hidden">
-          <SquarePen className="size-4" />
-        </Link>
-      </Tooltip>
+      {/* The wrapper hides with its button: a tooltip left behind on desktop widens the page. */}
+      <div className="ml-auto md:hidden">
+        <Tooltip label={`New chat (${mod} Shift O)`}>
+          <Link href="/ask" aria-label="New chat" className="hit-slop grid size-10 place-items-center rounded-full text-muted hover:bg-raised hover:text-text md:hidden">
+            <SquarePen className="size-4" />
+          </Link>
+        </Tooltip>
+      </div>
     </header>
   );
 }
@@ -180,13 +181,10 @@ function EmptyChat({ composer, onPick }: { composer: ReactNode; onPick: (q: stri
           <p className="mt-1.5 text-body text-muted">Answers come only from your organization&apos;s documents, and every claim points to its page.</p>
         </div>
         <div className="mt-8">{composer}</div>
-        {suggestions.length > 0 && <ul className="mt-4 flex flex-wrap justify-center gap-2" aria-label="Try asking">
-          {suggestions.map((s, i) => (
-            <li key={s} className="animate-enter" style={{ animationDelay: `${SUGGESTION_DELAY_MS + i * SUGGESTION_STAGGER_MS}ms` }}>
-              <button type="button" onClick={() => onPick(s)}
-                className="rounded-full border border-border px-3.5 py-1.5 text-small text-muted transition-[border-color,color,transform] duration-[var(--dur-1)] ease-out hover:border-control hover:text-text active:scale-[0.97]">
-                {s}
-              </button>
+        {suggestions.length > 0 && <ul className="mt-4 flex flex-wrap justify-center gap-2 animate-enter" aria-label="Try asking">
+          {suggestions.map((s) => (
+            <li key={s}>
+              <Chip size="sm" className="rn-round h-auto min-h-9 py-1 whitespace-normal" onClick={() => onPick(s)}>{s}</Chip>
             </li>
           ))}
         </ul>}

@@ -1,26 +1,19 @@
 import type { ReactNode } from "react";
-import { AlertTriangle } from "lucide-react";
+import { EmptyNotice, ErrorNotice } from "ravennight/src/components/molecules/Notice";
 import { cn } from "@/lib/cn";
-import { Button, Skeleton } from "@/ui/atoms";
+import { Skeleton } from "@/ui/atoms";
 
 /** An empty block keeps its frame and says one sentence, plus the next step if there is one. */
-export function EmptyState({ children, action, className }: { children: ReactNode; action?: ReactNode; className?: string }) {
-  return (
-    <div className={cn("col-span-full flex min-h-10 flex-wrap items-center justify-between gap-3 rounded-card border border-dashed border-control px-4 py-3 text-body text-muted", className)}>
-      <span>{children}</span>
-      {action}
-    </div>
-  );
+export function EmptyState({ className, ...props }: { children: ReactNode; action?: ReactNode; className?: string }) {
+  return <EmptyNotice {...props} className={cn("col-span-full", className)} />;
 }
 
 /** An error lives inside the block that failed: what failed, and a retry. */
 export function ErrorState({ what, onRetry, className }: { what: string; onRetry?: () => void; className?: string }) {
   return (
-    <div role="alert" className={cn("flex flex-wrap items-center gap-3 rounded-card bg-[var(--pill-negative-bg)] px-4 py-3 text-body text-[var(--pill-negative-ink)]", className)}>
-      <AlertTriangle aria-hidden className="size-4 flex-none" />
-      <span className="flex-1">Couldn&apos;t load {what}. Check that the Atlas server is reachable.</span>
-      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}
-    </div>
+    <ErrorNotice onRetry={onRetry} className={cn("!bg-[var(--pill-negative-bg)] !text-[var(--pill-negative-ink)]", className)}>
+      Couldn&apos;t load {what}. Check that the Atlas server is reachable.
+    </ErrorNotice>
   );
 }
 

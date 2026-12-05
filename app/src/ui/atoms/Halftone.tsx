@@ -41,10 +41,13 @@ void main(){
   gl_FragColor=vec4(mix(bg,col,a*step(.03,r)),1.);
 }`;
 
-const hexToRgb = (v: string): [number, number, number] => {
-  const s = v.trim().replace("#", "");
-  const x = s.length === 3 ? s.split("").map((c) => c + c).join("") : s;
-  return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16) / 255) as [number, number, number];
+/** Any CSS colour (hex, rgb(), color-mix()) as shader channels from 0 to 1: the browser paints one pixel of it. */
+const toRgb = (color: string): [number, number, number] => {
+  const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+  pixel.fillStyle = color;
+  pixel.fillRect(0, 0, 1, 1);
+  const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+  return [r / 255, g / 255, b / 255];
 };
 
 export function Halftone({ className }: { className?: string }) {
@@ -87,10 +90,10 @@ export function Halftone({ className }: { className?: string }) {
     gl.uniform1i(u("logo"), 0);
 
     const css = getComputedStyle(canvas);
-    const col = (name: string, fallback: string) => hexToRgb(css.getPropertyValue(name) || fallback);
-    gl.uniform3f(u("bg"), ...col("--ground", "#f2f4f7"));
-    gl.uniform3f(u("c1"), ...col("--accent", "#00665f"));
-    gl.uniform3f(u("c2"), ...col("--text", "#0e1210"));
+    const col = (name: string) => toRgb(css.getPropertyValue(name));
+    gl.uniform3f(u("bg"), ...col("--ground"));
+    gl.uniform3f(u("c1"), ...col("--atlas-accent"));
+    gl.uniform3f(u("c2"), ...col("--text"));
 
     const reduce = reduced();
     let w = 0, h = 0, raf = 0, last = 0, visible = true;
@@ -134,7 +137,7 @@ export function Halftone({ className }: { className?: string }) {
     <div aria-hidden className={cn("pointer-events-none absolute inset-0 overflow-hidden bg-ground", className)}>
       {/* Fallback and first paint: a static dot grid, hidden once the shader is drawing. */}
       <svg className="absolute inset-0 size-full opacity-50" aria-hidden>
-        <defs><pattern id="ht-dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="6.5" cy="6.5" r="1.5" fill="var(--accent)" /></pattern></defs>
+        <defs><pattern id="ht-dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="6.5" cy="6.5" r="1.5" fill="var(--atlas-accent)" /></pattern></defs>
         <rect width="100%" height="100%" fill="url(#ht-dots)" />
       </svg>
       <canvas ref={ref} className="absolute inset-0 size-full opacity-0 data-[live=false]:hidden data-[live=true]:animate-[halftone-in_600ms_var(--ease-out)_120ms_forwards]" />

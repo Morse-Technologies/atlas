@@ -1,13 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { OTPField } from "@base-ui/react/otp-field";
+import { CodeSlots } from "ravennight/src/components/molecules/CodeSlots";
 import { ApiError, api } from "@/lib/api";
 import { demo } from "@/lib/demo";
 import { safeNext } from "@/lib/auth";
 import { ArrowRight, Copy, Eye, EyeOff, LogIn } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { newKey } from "@/features/hooks";
 import { isEmail } from "@/lib/format";
 import { Button, Input, Spinner } from "@/ui/atoms";
@@ -83,10 +83,10 @@ export function LoginScreen() {
                 <div className="relative">
                   <Input id={id} type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
                     onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))} onBlur={() => setCaps(false)} className="pr-11" aria-describedby={describedBy} aria-invalid={invalid} />
-                  <button type="button" onClick={() => setShow((v) => !v)} aria-pressed={show} aria-label={show ? "Hide password" : "Show password"}
-                    className="hit-slop absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-raised hover:text-text">
-                    {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
+                  <Button variant="ghost" size="icon" onClick={() => setShow((v) => !v)} aria-pressed={show} aria-label={show ? "Hide password" : "Show password"}
+                    className="!absolute top-1/2 right-1 -translate-y-1/2">
+                    {show ? <EyeOff /> : <Eye />}
+                  </Button>
                 </div>
               )}</Field>
               <Button type="submit" variant="primary" size="lg" className="mt-2" disabled={busy}>
@@ -136,13 +136,7 @@ function signInMessage(err: unknown, wrongCredentials: string): string {
 /** Six boxes for the one-time code. Calls onComplete as soon as the last digit is typed. */
 function CodeInput({ value, onChange, onComplete }: { value: string; onChange: (v: string) => void; onComplete: (v: string) => void }) {
   return (
-    <OTPField.Root id="otp" length={CODE_LENGTH} value={value} onValueChange={onChange} onValueComplete={onComplete}
-      autoComplete="one-time-code" inputMode="numeric" aria-describedby="otp-help" className="flex gap-2">
-      {Array.from({ length: CODE_LENGTH }, (_, i) => (
-        <OTPField.Input key={i} autoFocus={i === 0} aria-label={i === 0 ? undefined : `Digit ${i + 1} of ${CODE_LENGTH}`}
-          className="h-12 w-11 rounded-control border border-control bg-surface text-center text-section font-medium text-text caret-accent num transition-[border-color,box-shadow,transform] duration-[var(--dur-1)] ease-out focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none data-[filled]:scale-[1.03]" />
-      ))}
-    </OTPField.Root>
+    <CodeSlots id="otp" autoFocus length={CODE_LENGTH} value={value} onChange={onChange} onComplete={onComplete} aria-describedby="otp-help" />
   );
 }
 
@@ -289,7 +283,7 @@ function SecondFactorStep({ form, busy, onCode }: { form: SetupForm; busy: boole
       <div className="mt-6 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3 rounded-card bg-raised px-4 py-3">
           <code className="text-body font-medium tracking-wider break-all">{secret}</code>
-          <button type="button" onClick={() => navigator.clipboard?.writeText(secret)} aria-label="Copy the key" className="hit-slop grid size-8 flex-none place-items-center rounded-full text-muted hover:bg-surface hover:text-text"><Copy className="size-4" /></button>
+          <Button variant="ghost" size="icon" onClick={() => navigator.clipboard?.writeText(secret)} aria-label="Copy the key"><Copy /></Button>
         </div>
         <a href={form.totpUri} className="text-small text-muted underline">On your phone? Open it in your authenticator</a>
         <label htmlFor="otp" className="mt-3 text-body font-medium">Verification code</label>

@@ -26,6 +26,7 @@
   "user.logout",
   "user.password_changed",
   "user.password_reset",
+  "user.placement_changed",
   "user.roles_changed",
   "user.totp_reset"
 ]
