@@ -38,6 +38,7 @@ type User struct {
 	Name         string
 	Email        string
 	Department   string
+	ManagerID    *uuid.UUID // who this person reports to
 	Roles        []Role
 	IsActive     bool
 	LastActiveAt *time.Time
@@ -105,7 +106,7 @@ func (s *Service) rolesOf(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[
 }
 
 func toUser(row accessdb.AccessUser, roles []Role) User {
-	return User{ID: row.ID, Name: row.Name, Email: row.Email, Department: row.Department, Roles: roles,
+	return User{ID: row.ID, Name: row.Name, Email: row.Email, Department: row.Department, ManagerID: row.ManagerID, Roles: roles,
 		IsActive: row.IsActive, LastActiveAt: row.LastActiveAt, Hue: int(row.Hue), MustChangePassword: row.MustChangePassword}
 }
 

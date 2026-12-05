@@ -28,6 +28,7 @@ type Accounts interface {
 	ListUsers(ctx context.Context, p access.Principal, page access.Page) ([]access.User, uuid.UUID, error)
 	ListPeople(ctx context.Context, p access.Principal, page access.Page) ([]access.PersonName, uuid.UUID, error)
 	UpdateRoles(ctx context.Context, p access.Principal, change access.RoleChange) (access.User, error)
+	UpdatePlacement(ctx context.Context, p access.Principal, placement access.Placement) (access.User, error)
 	DeleteUser(ctx context.Context, p access.Principal, id uuid.UUID) error
 	CreateUser(ctx context.Context, by access.By, in access.NewUser) (access.Credentials, error)
 	ResetPassword(ctx context.Context, by access.By, userID uuid.UUID) (access.Credentials, error)
@@ -205,6 +206,16 @@ func (s *Server) UpdateRoles(ctx context.Context, req UpdateRolesRequestObject) 
 	return UpdateRoles200JSONResponse(toPerson(user)), nil
 }
 
+// UpdatePlacement sets the department and manager of an account.
+func (s *Server) UpdatePlacement(ctx context.Context, req UpdatePlacementRequestObject) (UpdatePlacementResponseObject, error) {
+	placement := access.Placement{UserID: req.Id, Department: req.Body.Department, ManagerID: req.Body.ManagerId}
+	user, err := s.Accounts.UpdatePlacement(ctx, principalFrom(ctx), placement)
+	if err != nil {
+		return nil, err
+	}
+	return UpdatePlacement200JSONResponse(toPerson(user)), nil
+}
+
 func toRoles(roles []Role) []access.Role {
 	out := make([]access.Role, len(roles))
 	for i, r := range roles {
@@ -222,12 +233,12 @@ func toPerson(u access.User) Person {
 	for i, r := range u.Roles {
 		roles[i] = Role(r)
 	}
-	return Person{Id: u.ID, Name: u.Name, Email: u.Email, Department: u.Department, Roles: roles,
+	return Person{Id: u.ID, Name: u.Name, Email: u.Email, Department: u.Department, ManagerId: u.ManagerID, Roles: roles,
 		IsActive: u.IsActive, LastActiveAt: u.LastActiveAt, Hue: u.Hue, MustChangePassword: u.MustChangePassword}
 }
 
 func toMe(p Person, orgName string) Me {
-	return Me{Id: p.Id, Name: p.Name, Email: p.Email, Department: p.Department, Roles: p.Roles, IsActive: p.IsActive,
+	return Me{Id: p.Id, Name: p.Name, Email: p.Email, Department: p.Department, ManagerId: p.ManagerId, Roles: p.Roles, IsActive: p.IsActive,
 		LastActiveAt: p.LastActiveAt, Hue: p.Hue, MustChangePassword: p.MustChangePassword, OrgName: orgName}
 }
 

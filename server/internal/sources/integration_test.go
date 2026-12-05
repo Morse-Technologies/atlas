@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -100,6 +101,41 @@ func TestRescanOfUnmountedRootDeletesNothing(t *testing.T) {
 }
 
 // copySamplePDF puts a real PDF at rel: fetch quarantines files that are not a supported type.
+func TestAMissingFolderDoesNotStopTheOthersBeingWatched(t *testing.T) {
+	f := newFixture(t)
+	gone := WatchTarget{TenantID: f.tenantID, SourceID: uuid.New(), Root: filepath.Join(t.TempDir(), "gone")}
+	there := WatchTarget{TenantID: f.tenantID, SourceID: f.sourceID, Root: f.root}
+	ctx, stop := context.WithCancel(f.ctx)
+	done := make(chan error, 1)
+	go func() { done <- f.m.Watch(ctx, []WatchTarget{gone, there}) }()
+	time.Sleep(watcherStart)
+	copySamplePDF(t, f.root, "new.pdf")
+	time.Sleep(settleDelay + watcherStart)
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	dbtest.RequireJobs(t, f.m.DB, events.SourceRescan{}, events.VersionFetch{})
+}
+
+func TestTheUploadFolderIsNotWatched(t *testing.T) {
+	f := newFixture(t)
+	err := f.m.DB.InTenantTx(f.ctx, f.tenantID, func(tx pgx.Tx) error {
+		_, err := uploadSource(f.ctx, tx, filepath.Join(t.TempDir(), "uploads"))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets, err := f.m.WatchTargets(f.ctx)
+	if err != nil || len(targets) != 1 || targets[0].SourceID != f.sourceID {
+		t.Fatalf("targets = %v (err %v), want only the folder source", targets, err)
+	}
+}
+
+// watcherStart is generous time for the watchers to register, and for a job to be written.
+const watcherStart = 500 * time.Millisecond
+
 func copySamplePDF(t *testing.T, root, rel string) {
 	t.Helper()
 	pdf, err := os.ReadFile(filepath.Join("..", "..", "testdata", "golden", "PNT-014-rev3.pdf"))

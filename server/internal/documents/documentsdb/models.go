@@ -63,6 +63,7 @@ type AccessUser struct {
 	CreatedAt          time.Time
 	MustChangePassword bool
 	TotpLastStep       *int64
+	ManagerID          *uuid.UUID
 }
 
 type AccessUserRole struct {

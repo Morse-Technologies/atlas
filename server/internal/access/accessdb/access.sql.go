@@ -350,7 +350,7 @@ func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (AccessS
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, tenant_id, name, email, department, password_hash, totp_secret_enc, is_active, failed_logins, locked_until, last_active_at, hue, created_at, must_change_password, totp_last_step FROM access.users WHERE id = $1
+SELECT id, tenant_id, name, email, department, password_hash, totp_secret_enc, is_active, failed_logins, locked_until, last_active_at, hue, created_at, must_change_password, totp_last_step, manager_id FROM access.users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (AccessUser, error) {
@@ -372,12 +372,13 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (AccessUser, error)
 		&i.CreatedAt,
 		&i.MustChangePassword,
 		&i.TotpLastStep,
+		&i.ManagerID,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, tenant_id, name, email, department, password_hash, totp_secret_enc, is_active, failed_logins, locked_until, last_active_at, hue, created_at, must_change_password, totp_last_step FROM access.users WHERE lower(email) = lower($1)
+SELECT id, tenant_id, name, email, department, password_hash, totp_secret_enc, is_active, failed_logins, locked_until, last_active_at, hue, created_at, must_change_password, totp_last_step, manager_id FROM access.users WHERE lower(email) = lower($1)
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (AccessUser, error) {
@@ -399,6 +400,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (AccessUser,
 		&i.CreatedAt,
 		&i.MustChangePassword,
 		&i.TotpLastStep,
+		&i.ManagerID,
 	)
 	return i, err
 }
@@ -520,7 +522,7 @@ func (q *Queries) ListTenants(ctx context.Context) ([]ListTenantsRow, error) {
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, tenant_id, name, email, department, password_hash, totp_secret_enc, is_active, failed_logins, locked_until, last_active_at, hue, created_at, must_change_password, totp_last_step FROM access.users WHERE id > $1 ORDER BY id LIMIT $2
+SELECT id, tenant_id, name, email, department, password_hash, totp_secret_enc, is_active, failed_logins, locked_until, last_active_at, hue, created_at, must_change_password, totp_last_step, manager_id FROM access.users WHERE id > $1 ORDER BY id LIMIT $2
 `
 
 type ListUsersParams struct {
@@ -553,6 +555,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]AccessU
 			&i.CreatedAt,
 			&i.MustChangePassword,
 			&i.TotpLastStep,
+			&i.ManagerID,
 		); err != nil {
 			return nil, err
 		}
@@ -605,6 +608,16 @@ func (q *Queries) LockCurrentTenantSettings(ctx context.Context) (LockCurrentTen
 	return i, err
 }
 
+const lockReporting = `-- name: LockReporting :exec
+SELECT pg_advisory_xact_lock(hashtextextended('access.reporting', 0))
+`
+
+// Serializes changes of who reports to whom, so two of them cannot form a loop together.
+func (q *Queries) LockReporting(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockReporting)
+	return err
+}
+
 const lockSetup = `-- name: LockSetup :exec
 SELECT pg_advisory_xact_lock($1::bigint)
 `
@@ -645,6 +658,28 @@ type RecordLoginParams struct {
 func (q *Queries) RecordLogin(ctx context.Context, arg RecordLoginParams) error {
 	_, err := q.db.Exec(ctx, recordLogin, arg.Now, arg.ID)
 	return err
+}
+
+const reportsThrough = `-- name: ReportsThrough :one
+WITH RECURSIVE chain AS (
+  SELECT u.id, u.manager_id FROM access.users u WHERE u.id = $2
+  UNION
+  SELECT u.id, u.manager_id FROM access.users u JOIN chain c ON u.id = c.manager_id
+)
+SELECT EXISTS (SELECT 1 FROM chain WHERE chain.id = $1::uuid) AS found
+`
+
+type ReportsThroughParams struct {
+	UserID    uuid.UUID
+	ManagerID uuid.UUID
+}
+
+// Whether user_id is manager_id or anyone above them.
+func (q *Queries) ReportsThrough(ctx context.Context, arg ReportsThroughParams) (bool, error) {
+	row := q.db.QueryRow(ctx, reportsThrough, arg.UserID, arg.ManagerID)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
 }
 
 const requirePasswordChange = `-- name: RequirePasswordChange :exec
@@ -701,6 +736,24 @@ type SetPasswordHashParams struct {
 
 func (q *Queries) SetPasswordHash(ctx context.Context, arg SetPasswordHashParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setPasswordHash, arg.PasswordHash, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setPlacement = `-- name: SetPlacement :execrows
+UPDATE access.users SET department = $1, manager_id = $2 WHERE id = $3
+`
+
+type SetPlacementParams struct {
+	Department string
+	ManagerID  *uuid.UUID
+	ID         uuid.UUID
+}
+
+func (q *Queries) SetPlacement(ctx context.Context, arg SetPlacementParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPlacement, arg.Department, arg.ManagerID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
