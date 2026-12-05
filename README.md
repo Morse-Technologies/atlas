@@ -36,12 +36,15 @@ Every answer links to the passage it came from. Permissions come from the source
 
 Models run locally. No document leaves your network.
 
+The interface uses the private `ravennight` library: installing it needs GitHub access to `Morse-Technologies/ravens-night`.
+
 ```bash
 # Frontend (mock data, no backend needed)
 cd app && pnpm install && pnpm dev
 # App at http://localhost:3000
 
 # Backend stack (Postgres, parsers, atlas roles, web, Caddy): see docs/OPERACION.md
+export RAVENNIGHT_TOKEN=...   # read access to ravens-night, used to build the web image
 cd deploy/compose && cp .env.example .env && docker compose up -d --build
 # API at http://127.0.0.1:8080, interface at https://localhost
 ```
@@ -122,6 +125,7 @@ App at **http://localhost:3000**. The frontend runs on a typed mock of the API, 
 ```bash
 cd deploy/compose
 cp .env.example .env          # set the passwords
+export RAVENNIGHT_TOKEN=...   # read access to ravens-night, used to build the web image
 docker compose up -d --build
 ```
 

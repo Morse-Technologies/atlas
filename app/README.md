@@ -2,6 +2,8 @@
 
 Frontend of Atlas (Next.js 16, React 19, TypeScript strict, Tailwind 4, pnpm).
 
+It depends on the private `ravennight` library: `pnpm install` needs git access to `Morse-Technologies/ravens-night`, and the Docker build needs it in `RAVENNIGHT_TOKEN`.
+
 ```bash
 pnpm install
 pnpm dev        # http://localhost:3000, mock data, no backend needed
