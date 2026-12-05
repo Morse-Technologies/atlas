@@ -3,11 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { newKey, useChangePassword, useDeleteMe } from "@/features/hooks";
 import { api } from "@/lib/api";
 import { Button, HoldButton, Input } from "@/ui/atoms";
-import { Field, Sheet } from "@/ui/cells";
+import { Field, Modal } from "@/ui/cells";
 
 /** Ends the session and forgets cached data, so the next account starts clean. */
 function useSignOut() {
@@ -43,12 +43,12 @@ function DeleteMeSheet({ open, onOpenChange, onDeleted }: { open: boolean; onOpe
   const remove = useDeleteMe();
   const confirm = () => remove.mutateAsync(newKey()).then(onDeleted, (e: Error) => { toast.error(e.message); throw e; });
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Delete my account" description="This can't be undone.">
-      <div className="flex flex-col gap-4 p-5 text-body">
+    <Modal open={open} onOpenChange={onOpenChange} title="Delete my account" description="This can't be undone.">
+      <div className="flex flex-col gap-4 p-6 text-body">
         <p>Your sign-in, sessions and preferences are erased. Audit records stay, under an anonymous id, for the period your organization keeps them.</p>
         <HoldButton variant="outline" doneLabel="Deleted" onConfirm={confirm}>Hold to delete my account</HoldButton>
       </div>
-    </Sheet>
+    </Modal>
   );
 }
 
@@ -66,8 +66,8 @@ function ChangePasswordSheet({ open, onOpenChange }: { open: boolean; onOpenChan
     });
   };
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Change password" description="You stay signed in here; other devices are signed out.">
-      <form className="flex flex-col gap-4 p-5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <Modal open={open} onOpenChange={onOpenChange} title="Change password" description="You stay signed in here; other devices are signed out.">
+      <form className="flex flex-col gap-4 p-6" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Field label="Current password">
           {({ id }) => <Input id={id} type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />}
         </Field>
@@ -76,6 +76,6 @@ function ChangePasswordSheet({ open, onOpenChange }: { open: boolean; onOpenChan
         </Field>
         <Button type="submit" variant="primary" disabled={!current || next.length < MIN_PASSWORD || change.isPending}>Change password</Button>
       </form>
-    </Sheet>
+    </Modal>
   );
 }

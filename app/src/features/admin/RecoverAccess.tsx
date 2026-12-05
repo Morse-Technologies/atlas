@@ -1,5 +1,5 @@
 "use client";
-import { toast } from "sonner";
+import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { useResetPassword, useResetSecondFactor } from "@/features/hooks";
 import type { Person } from "@/lib/api/types";
 import { HoldButton } from "@/ui/atoms";
@@ -11,7 +11,7 @@ export function RecoverAccess({ person, onSecrets }: { person: Person; onSecrets
   const secondFactor = useResetSecondFactor();
   const failed = (e: Error) => { toast.error(e.message); throw e; };
   return (
-    <div className="flex flex-col gap-2 border-t border-rule px-5 py-4">
+    <div className="flex flex-col gap-2">
       <span className="text-body font-medium">Recover access</span>
       <p className="text-small text-muted">Signs {person.name} out everywhere. The new value is shown once.</p>
       <div className="flex flex-wrap gap-2">

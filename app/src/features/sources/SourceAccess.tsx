@@ -1,9 +1,10 @@
 "use client";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { newKey, usePeople, useSourceActions } from "@/features/hooks";
 import type { Person, Source } from "@/lib/api/types";
 import { Button, Checkbox } from "@/ui/atoms";
-import { Card, ErrorState, Sheet } from "@/ui/cells";
+import { Card, ErrorState, Modal } from "@/ui/cells";
 
 const summary = (s: Source, people: Person[]) => {
   if (s.access === "everyone") return "Everyone who signs in";
@@ -20,14 +21,16 @@ export function SourceAccess({ sources }: { sources: Source[] }) {
   return (
     <Card id="access-h" title="Who can read" aside="Per source" className="mt-5">
       {peopleQuery.isError && <ErrorState what="the people list" onRetry={() => peopleQuery.refetch()} className="mx-5 mb-3" />}
-      <ul className="divide-y divide-rule">
+      <ul className="flex flex-col pb-2">
         {folders.map((s) => (
-          <li key={s.id} className="flex items-center justify-between gap-4 px-5 py-3">
-            <div className="min-w-0">
-              <p className="truncate text-body font-medium">{s.name}</p>
-              <p className="truncate text-small text-muted">{summary(s, people)}</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => setEditing(s)} aria-label={`Change who can read ${s.name}`}>Change</Button>
+          <li key={s.id}>
+            <button type="button" onClick={() => setEditing(s)} aria-label={`Change who can read ${s.name}`} className="flex w-full cursor-pointer items-center gap-4 px-5 py-3 text-left hover:bg-active/50">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium">{s.name}</span>
+                <span className="block truncate text-small text-muted">{summary(s, people)}</span>
+              </span>
+              <ChevronRight aria-hidden className="size-4 flex-none text-muted" />
+            </button>
           </li>
         ))}
       </ul>
@@ -46,8 +49,8 @@ function AccessSheet({ source, people, onClose }: { source: Source; people: Pers
     { onSuccess: onClose },
   );
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()} title={source.name} description="Who can read the documents of this source">
-      <div className="flex flex-col gap-4 p-5">
+    <Modal open onOpenChange={(o) => !o && onClose()} title={source.name} description="Who can read the documents of this source">
+      <div className="flex flex-col gap-4 p-6">
         <label className="flex items-center gap-3 text-body">
           <Checkbox checked={!restricted} onCheckedChange={(v) => setRestricted(!v)} aria-label="Everyone who signs in" />Everyone who signs in
         </label>
@@ -63,6 +66,6 @@ function AccessSheet({ source, people, onClose }: { source: Source; people: Pers
         <p className="text-small text-muted">Others will not see these documents in search, answers, lists or counts. They cannot tell that they exist.</p>
         <Button variant="primary" onClick={save} disabled={access.isPending || (restricted && readers.size === 0)}>Save</Button>
       </div>
-    </Sheet>
+    </Modal>
   );
 }

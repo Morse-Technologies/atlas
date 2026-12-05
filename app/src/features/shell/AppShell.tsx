@@ -3,16 +3,17 @@ import {
   FileText, FolderSync, LayoutDashboard, MessageSquareText, Settings, ShieldCheck, TriangleAlert, Users, Waypoints,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
+import { NavItem as RnNavItem } from "ravennight/src/components/molecules/NavItem";
 import { flushSync } from "react-dom";
 import { useIsFetching } from "@tanstack/react-query";
-import { Moon, PanelLeft, SquarePen, Sun } from "lucide-react";
+import { Moon, PanelLeft, Search, SquarePen, Sun } from "lucide-react";
 import { ViewTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useAlerts, useCanOpenScreen, useDocuments, useFeature, useMe, usePrefetchScreen } from "@/features/hooks";
+import { useAlerts, useCanOpenScreen, useDocumentMatches, useDocuments, useFeature, useMe, usePrefetchScreen } from "@/features/hooks";
 import { Kbd, Pill, Spinner } from "@/ui/atoms";
-import { isDemoApi, type Alert, type Document } from "@/lib/api";
+import { isDemoApi, type Alert } from "@/lib/api";
 import { useMod } from "@/lib/platform";
 import { hasScreen } from "@/lib/edition";
-import { DocChip, SeverityPill, Sheet, docLabel } from "@/ui/cells";
+import { DocChip, SeverityPill, Modal, docLabel } from "@/ui/cells";
 import { AppSidebar, BottomBar, type NavItem } from "@/ui/organisms/AppRail";
 import { CommandPalette, type PaletteItem } from "@/ui/organisms/CommandPalette";
 import { ShellLayout, TopBar } from "@/ui/templates/ShellLayout";
@@ -34,7 +35,9 @@ const G_CHORD_MS = 900;
 const PALETTE_MAX_DOCS = 6; // time to press the second key of a "G then letter" jump
 const HINTS: Record<string, string[]> = Object.fromEntries(Object.entries(JUMPS).map(([k, v]) => [v, ["G", k.toUpperCase()]]));
 
-function AlertsPeek({ alerts, docs }: { alerts: Alert[]; docs: Document[] }) {
+/** Mounted only once the pointer rests on Alerts, so the documents it names are not read on every screen. */
+function AlertsPeek({ alerts }: { alerts: Alert[] }) {
+  const { data: docs = [] } = useDocuments({});
   const open = alerts.filter((a) => a.status === "open").sort((a, b) => ["high", "medium", "low"].indexOf(a.severity) - ["high", "medium", "low"].indexOf(b.severity));
   return (
     <div>
@@ -63,10 +66,7 @@ function AlertsPeek({ alerts, docs }: { alerts: Alert[]; docs: Document[] }) {
 }
 
 type Theme = "light" | "dark";
-const readTheme = (): Theme => {
-  const attr = document.documentElement.dataset.theme;
-  return attr === "dark" || (!attr && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
-};
+const readTheme = (): Theme => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 const subscribeTheme = (cb: () => void) => {
   const mq = matchMedia("(prefers-color-scheme: dark)");
   window.addEventListener("atlas-theme", cb);
@@ -165,7 +165,7 @@ type PaletteSource = { query: string; screens: NavItem[]; nav: ReturnType<typeof
 /** Palette rows: matching documents first, then screens, then actions. */
 function usePaletteItems({ query, screens, nav, theme }: PaletteSource): PaletteItem[] {
   const router = useRouter();
-  const { data: docs } = useDocuments({ q: query });
+  const { data: docs } = useDocumentMatches(query);
   return useMemo(() => {
     const q = query.trim().toLowerCase();
     const matches = (label: string) => !q || label.toLowerCase().includes(q);
@@ -201,7 +201,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [palette, setPalette] = useState(false);
   const [more, setMore] = useState(false);
   const [query, setQuery] = useState("");
-  const { data: allDocs } = useDocuments({});
   const prefetch = usePrefetchScreen();
   const fetching = useIsFetching();
   const account = useAccountMenu();
@@ -222,22 +221,25 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AppSidebar
           groups={groups} footer={footer} pathname={pathname} user={me ?? undefined}
           expanded={nav.expanded} onToggleExpanded={nav.toggle} onIntent={prefetch}
-          peek={alertsPro.enabled && hasScreen("/alerts") ? { href: "/alerts", content: <AlertsPeek alerts={alerts ?? []} docs={allDocs ?? []} /> } : undefined}
+          peek={alertsPro.enabled && hasScreen("/alerts") ? { href: "/alerts", content: <AlertsPeek alerts={alerts ?? []} /> } : undefined}
           theme={theme} onToggleTheme={(e) => toggle(e)} accountItems={account.items}
         />
       }
       topbar={
         <TopBar scope={<><span className="truncate text-text">{orgName}</span><span aria-hidden>/</span><span className="truncate">{section}</span>{isDemoApi && <Pill className="ml-auto sm:ml-2">Demo data</Pill>}</>}>
           <span role="status" aria-live="polite" className={`inline-flex items-center gap-1.5 text-small text-muted transition-opacity duration-[var(--dur-2)] ${fetching ? "opacity-100" : "opacity-0"}`}>
-            <Spinner className="size-3" />{fetching ? "Updating" : ""}
+            {/* mounted only while reading: its loop keeps running when merely transparent */}
+            {fetching ? <><Spinner className="size-3" />Updating</> : null}
           </span>
           <button
             type="button"
             onClick={() => setPalette(true)}
-            className="hidden h-8 w-72 items-center justify-between rounded-control border border-control bg-surface px-3 text-body text-faint transition-colors duration-[var(--dur-1)] hover:border-muted lg:flex"
+            data-style="secondary"
+            className="rn-btn rn-surface-sunk hidden h-9 w-72 items-center gap-2 rounded-xl px-3 text-body text-fg-muted lg:flex"
           >
-            Search or ask
-            <span className="text-small">{mod === "⌘" ? "⌘K" : "Ctrl K"}</span>
+            <Search aria-hidden className="size-4" strokeWidth={1.5} />
+            <span className="flex-1 text-left">Search or ask</span>
+            <Kbd>{mod === "⌘" ? "⌘K" : "Ctrl K"}</Kbd>
           </button>
         </TopBar>
       }
@@ -252,18 +254,20 @@ export function AppShell({ children }: { children: ReactNode }) {
         onAsk={(q) => router.push(`/ask?q=${encodeURIComponent(q)}`)}
       />
       {account.sheet}
-      <Sheet open={more} onOpenChange={setMore} title="Atlas" description={orgName}>
-        <nav aria-label="All screens" className="flex flex-col p-2">
+      <Modal open={more} onOpenChange={setMore} title="Atlas" description={orgName}>
+        <nav aria-label="All screens" className="flex flex-col gap-1 p-2">
           {all.map((n) => (
-            <Link key={n.href} href={n.href} onClick={() => setMore(false)} className="flex h-11 items-center gap-3 rounded-control px-3 text-body hover:bg-raised">
-              <n.icon className="size-[18px] text-muted" strokeWidth={1.6} />{n.label}
-            </Link>
+            <RnNavItem key={n.href} as={Link} href={n.href} onClick={() => setMore(false)} active={pathname.startsWith(n.href)}
+              className="mb-0" label={n.label} icon={<n.icon strokeWidth={1.6} />} />
           ))}
-          <button type="button" onClick={(e) => toggle(e)} className="flex h-11 items-center gap-3 rounded-control px-3 text-left text-body hover:bg-raised">
-            {theme === "dark" ? "Light theme" : "Dark theme"}
-          </button>
+          <RnNavItem onClick={(e) => toggle(e)} className="mb-0" label={theme === "dark" ? "Light theme" : "Dark theme"}
+            icon={theme === "dark" ? <Sun strokeWidth={1.6} /> : <Moon strokeWidth={1.6} />} />
+          {/* a phone has no sidebar: the account actions live here */}
+          {account.items.map((item) => item === "separator" ? null : (
+            <RnNavItem key={String(item.label)} onClick={() => { setMore(false); item.onClick?.(); }} className="mb-0" label={String(item.label)} icon={item.icon} />
+          ))}
         </nav>
-      </Sheet>
+      </Modal>
     </ShellLayout>
   );
 }

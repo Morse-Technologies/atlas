@@ -1,21 +1,76 @@
 "use client";
 import { Pencil } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
+import { useState, type ReactNode } from "react";
+import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { newKey, useCatalog, useCorrectMetadata, usePeopleNames } from "@/features/hooks";
 import type { DocStatus, Document } from "@/lib/api/types";
 import { Button, Input, Select, Spinner } from "@/ui/atoms";
-import { Field, Sheet } from "@/ui/cells";
+import { Field, Modal } from "@/ui/cells";
 import { changesOf, formOf, type Form } from "./metadataChanges";
 
 const STATUSES: DocStatus[] = ["current", "draft", "obsolete", "unknown"];
 
+type GroupProps = { form: Form; edit: (change: Partial<Form>) => void };
+
+function Group({ legend, children }: { legend: string; children: ReactNode }) {
+  return (
+    <fieldset className="grid gap-4 sm:grid-cols-2">
+      <legend className="mb-3 text-small font-medium text-muted">{legend}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+function Identity({ form, edit }: GroupProps) {
+  const types = useCatalog().data?.docTypes ?? [];
+  return (
+    <Group legend="Identity">
+      <div className="sm:col-span-2"><Field label="Title">{({ id }) => <Input id={id} value={form.title} onChange={(e) => edit({ title: e.target.value })} />}</Field></div>
+      <Field label="Code">{({ id }) => <Input id={id} value={form.code} onChange={(e) => edit({ code: e.target.value })} />}</Field>
+      <Field label="Type">{({ id }) => (
+        <Select id={id} value={form.docType} onChange={(e) => edit({ docType: e.target.value })}>
+          {types.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          {!types.some((t) => t.key === form.docType) && <option value={form.docType}>{form.docType}</option>}
+        </Select>
+      )}</Field>
+    </Group>
+  );
+}
+
+function State({ form, edit }: GroupProps) {
+  return (
+    <Group legend="State">
+      <Field label="Status">{({ id }) => (
+        <Select id={id} value={form.status} onChange={(e) => edit({ status: e.target.value })}>
+          {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </Select>
+      )}</Field>
+      <Field label="Approved on">{({ id }) => <Input id={id} type="date" value={form.approvedAt} onChange={(e) => edit({ approvedAt: e.target.value })} />}</Field>
+      <Field label="Review due">{({ id }) => <Input id={id} type="date" value={form.reviewDueAt} onChange={(e) => edit({ reviewDueAt: e.target.value })} />}</Field>
+    </Group>
+  );
+}
+
+function Responsible({ form, edit }: GroupProps) {
+  const people = usePeopleNames().data;
+  const isFormerOwner = !!form.ownerId && !!people && !people.some((p) => p.id === form.ownerId);
+  return (
+    <Group legend="Responsible">
+      <Field label="Department">{({ id }) => <Input id={id} value={form.department} onChange={(e) => edit({ department: e.target.value })} />}</Field>
+      <Field label="Owner">{({ id }) => (
+        <Select id={id} value={form.ownerId} onChange={(e) => edit({ ownerId: e.target.value })}>
+          <option value="">No owner</option>
+          {(people ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {isFormerOwner && <option value={form.ownerId}>Former member</option>}
+        </Select>
+      )}</Field>
+    </Group>
+  );
+}
+
 function MetadataForm({ doc, onSaved }: { doc: Document; onSaved: () => void }) {
-  const catalog = useCatalog();
-  const people = usePeopleNames();
   const correct = useCorrectMetadata();
   const [form, setForm] = useState(() => formOf(doc));
-  const isFormerOwner = !!form.ownerId && !!people.data && !people.data.some((p) => p.id === form.ownerId);
   const patch = changesOf(doc, form);
   const edit = (change: Partial<Form>) => setForm({ ...form, ...change });
   const save = () => correct.mutate({ id: doc.id, patch, key: newKey() }, {
@@ -23,33 +78,17 @@ function MetadataForm({ doc, onSaved }: { doc: Document; onSaved: () => void }) 
     onError: (e: Error) => toast.error(e.message),
   });
   return (
-    <form className="flex flex-col gap-4 p-5" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <Field label="Title">{({ id }) => <Input id={id} value={form.title} onChange={(e) => edit({ title: e.target.value })} />}</Field>
-      <Field label="Code">{({ id }) => <Input id={id} value={form.code} onChange={(e) => edit({ code: e.target.value })} />}</Field>
-      <Field label="Type">{({ id }) => (
-        <Select id={id} value={form.docType} onChange={(e) => edit({ docType: e.target.value })}>
-          {(catalog.data?.docTypes ?? []).map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-          {!catalog.data?.docTypes.some((t) => t.key === form.docType) && <option value={form.docType}>{form.docType}</option>}
-        </Select>
-      )}</Field>
-      <Field label="Status">{({ id }) => (
-        <Select id={id} value={form.status} onChange={(e) => edit({ status: e.target.value })}>
-          {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-        </Select>
-      )}</Field>
-      <Field label="Department">{({ id }) => <Input id={id} value={form.department} onChange={(e) => edit({ department: e.target.value })} />}</Field>
-      <Field label="Owner">{({ id }) => (
-        <Select id={id} value={form.ownerId} onChange={(e) => edit({ ownerId: e.target.value })}>
-          <option value="">No owner</option>
-          {(people.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          {isFormerOwner && <option value={form.ownerId}>Former member</option>}
-        </Select>
-      )}</Field>
-      <Field label="Approved on">{({ id }) => <Input id={id} type="date" value={form.approvedAt} onChange={(e) => edit({ approvedAt: e.target.value })} />}</Field>
-      <Field label="Review due">{({ id }) => <Input id={id} type="date" value={form.reviewDueAt} onChange={(e) => edit({ reviewDueAt: e.target.value })} />}</Field>
-      <Button type="submit" variant="primary" disabled={!Object.keys(patch).length || correct.isPending}>
-        {correct.isPending && <Spinner className="text-on-primary" />}Save details
-      </Button>
+    <form className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div className="flex flex-col gap-8 p-6">
+        <Identity form={form} edit={edit} />
+        <State form={form} edit={edit} />
+        <Responsible form={form} edit={edit} />
+      </div>
+      <div className="sticky bottom-0 z-20 flex justify-end border-t border-rule bg-surface px-6 py-4">
+        <Button type="submit" variant="primary" disabled={!Object.keys(patch).length || correct.isPending}>
+          {correct.isPending && <Spinner className="text-on-primary" />}Save details
+        </Button>
+      </div>
     </form>
   );
 }
@@ -59,10 +98,10 @@ export function EditMetadata({ doc }: { doc: Document }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}><Pencil />Edit details</Button>
-      <Sheet open={open} onOpenChange={setOpen} title="Edit details" description="Each value you change is marked as corrected by hand.">
+      <Button variant="primary" onClick={() => setOpen(true)}><Pencil />Edit details</Button>
+      <Modal size="md" open={open} onOpenChange={setOpen} title="Edit details" description="Each value you change is marked as corrected by hand.">
         <MetadataForm doc={doc} onSaved={() => setOpen(false)} />
-      </Sheet>
+      </Modal>
     </>
   );
 }

@@ -674,6 +674,23 @@ export interface paths {
         patch: operations["updateRoles"];
         trace?: never;
     };
+    "/api/v1/users/{id}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Sets the department and manager of an account. A manager that would close a loop is refused. */
+        patch: operations["updatePlacement"];
+        trace?: never;
+    };
     "/api/v1/users/{id}/password-reset": {
         parameters: {
             query?: never;
@@ -873,6 +890,11 @@ export interface components {
             /** @description The password was set by someone else; only changing it is allowed until then */
             must_change_password: boolean;
             department: string;
+            /**
+             * Format: uuid
+             * @description Who this person reports to
+             */
+            manager_id: string | null;
             roles: components["schemas"]["Role"][];
             is_active: boolean;
             /** Format: date-time */
@@ -916,6 +938,11 @@ export interface components {
         TotpReset: {
             /** @description Authenticator-app link, shown once */
             totp_uri: string;
+        };
+        PlacementUpdate: {
+            department: string;
+            /** Format: uuid */
+            manager_id: string | null;
         };
         RolesUpdate: {
             roles: components["schemas"]["Role"][];
@@ -2483,6 +2510,35 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RolesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Person"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updatePlacement: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlacementUpdate"];
             };
         };
         responses: {

@@ -35,6 +35,11 @@ app/src/ui/organisms/KnowledgeMap.tsx
 app/src/app/(app)/alerts/
 app/src/features/quality/AlertsScreen.tsx
 app/src/ui/organisms/Alerts.tsx
+app/src/ui/organisms/AlertEvidence.tsx
+app/src/lib/differingValues.ts
+app/src/lib/differingValues.test.ts
+app/src/lib/problemGraph.ts
+app/src/lib/problemGraph.test.ts
 # Audit
 # Users is Core: local accounts must be manageable and deletable (GDPR) without Pro.
 app/src/app/(app)/audit/

@@ -1,6 +1,8 @@
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { expect, request, test, type APIRequestContext, type Browser, type Locator, type Page, type Response } from "@playwright/test";
 import { ADMIN, saveAdminSecret } from "./admin";
+import { expectCentredWindow } from "./centred";
+import { expectOnePrimaryAtMost } from "./onePrimary";
 import { waitForSignInSlot } from "./signInPace";
 import { freshTotp } from "./totp";
 
@@ -43,6 +45,17 @@ async function signInAsNew(baseURL: string | undefined, person: NewPerson, accou
   return api;
 }
 
+/** The license is folded under its one-line summary. */
+const openLicense = (page: Page) => page.getByRole("region", { name: "License" }).getByRole("button", { name: /^Atlas / }).click();
+
+/** The Pro screens are private: a public checkout does not have them. */
+const HAS_PRO_SCREENS = existsSync("src/app/(app)/alerts/page.tsx");
+const DOCUMENT_ROWS = "/documents?view=rows"; // the bare screen is a bento of kinds
+const SETTLE_MS = 2_000;
+const WATCH_MS = 1_000;
+const LEAST_CELL_PADDING_PX = 14;
+
+
 test.describe.serial("Atlas in a browser, from first setup to a cited answer", () => {
   // One browser for the whole journey: the session created by the first step is what the next ones use.
   let page: Page;
@@ -81,22 +94,105 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await page.goto("/settings");
     await page.locator('input[type="file"]').setInputFiles(process.env.ATLAS_E2E_LICENSE_FILE ?? "");
     await expect(page.getByText("License installed")).toBeVisible();
+    await openLicense(page);
     await expect(page.getByText("Atlas Pro", { exact: true })).toBeVisible();
     await expect(page.getByText("Signed audit reports")).toBeVisible();
   });
 
   test("the folder is read and its documents appear", async () => {
-    await page.goto("/documents");
+    await page.goto(DOCUMENT_ROWS);
     await expect(async () => {
       await page.reload();
       await expect(page.getByText("PNT-014-rev3").first()).toBeVisible({ timeout: 2_000 });
     }).toPass(INDEXING);
   });
 
+  test("the documents open by kind from the overview", async () => {
+    await page.goto("/documents");
+    await page.getByRole("button", { name: /^Open .+ documents$/ }).first().click();
+    await expect(page).toHaveURL(/\/documents\?kind=/);
+    await page.getByRole("radio", { name: "Tree" }).click();
+    await expect(page.getByRole("navigation", { name: "Documents by folder" })).toBeVisible();
+    await page.getByRole("radio", { name: "Overview" }).click();
+    await expect(page).toHaveURL(/\/documents$/);
+  });
+
+  test("a screen reads the documents once, and the palette waits for the typing to stop", async () => {
+    const asked: string[] = []; // the search text of every first page of documents asked for
+    const note = (r: { url(): string }) => {
+      const url = new URL(r.url());
+      if (url.pathname === "/api/v1/documents" && !url.searchParams.has("cursor")) asked.push(url.searchParams.get("q") ?? "");
+    };
+    page.on("request", note);
+    await page.goto("/ask");
+    await page.waitForLoadState("networkidle");
+    expect(asked).toEqual([""]);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("manual", { delay: 40 });
+    await expect.poll(() => asked).toEqual(["", "manual"]);
+    page.off("request", note);
+    await page.keyboard.press("Escape");
+  });
+
+  test("nothing animates by script while a screen sits idle", async () => {
+    await page.goto(DOCUMENT_ROWS);
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(SETTLE_MS); // the entrance animations
+    // a script animation writes inline styles on every frame, even on something nobody can see
+    const writes = await page.evaluate((watchMs) => new Promise<number>((done) => {
+      let count = 0;
+      const observer = new MutationObserver((records) => { count += records.length; });
+      observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["style"] });
+      setTimeout(() => { observer.disconnect(); done(count); }, watchMs);
+    }), WATCH_MS);
+    expect(writes).toBe(0);
+  });
+
+  test("every window opens in the middle of the screen with nothing spilling out", async () => {
+    await page.goto("/sources");
+    await page.getByRole("button", { name: "Add folder" }).click();
+    await expectCentredWindow(page, "Add folder");
+    await page.getByRole("button", { name: "Upload files" }).click();
+    await expectCentredWindow(page, "Upload files");
+    await page.goto("/users");
+    await page.getByRole("button", { name: "Add person" }).click();
+    await expectCentredWindow(page, "Add person");
+    await page.getByRole("button", { name: /^Edit roles for/ }).first().click();
+    await expectCentredWindow(page, /^Roles for/);
+    await page.keyboard.press("ControlOrMeta+k");
+    await expectCentredWindow(page, /./);
+  });
+
+  test("table cells keep their room and a filtered list is uncovered as one block", async () => {
+    await page.goto(DOCUMENT_ROWS);
+    const cell = page.locator("table td").first();
+    await expect(cell).toBeVisible();
+    const padding = await cell.evaluate((td) => parseFloat(getComputedStyle(td).paddingTop));
+    expect(padding).toBeGreaterThanOrEqual(LEAST_CELL_PADDING_PX);
+    await page.waitForTimeout(SETTLE_MS);
+    await page.evaluate(() => {
+      const seen = window as unknown as { uncovered: boolean };
+      seen.uncovered = false;
+      new MutationObserver((changes) => { seen.uncovered ||= changes.some((c) => (c.target as HTMLElement).matches?.("[data-reveal]") && (c.target as HTMLElement).style.clipPath !== ""); })
+        .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    });
+    await page.getByRole("radio", { name: /^Procedures/ }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { uncovered: boolean }).uncovered)).toBe(true);
+  });
+
+  test("a screen offers one primary action at most, and lists keep their colour for what matters", async () => {
+    await expectOnePrimaryAtMost(page, ["/documents", "/documents?view=rows", "/sources", "/users", "/settings", "/ask"]);
+    await page.goto(DOCUMENT_ROWS);
+    await expect(page.locator("main table [data-chip]").first()).toBeVisible();
+    await expect(page.locator("main table [data-band]")).toHaveCount(0);
+  });
+
   test("a scan can be requested by hand and shows up as a run without reloading", async () => {
     await page.goto("/sources");
     await page.waitForLoadState("networkidle"); // the layout settles first: the button is held under the pointer
-    const runs = page.getByRole("region", { name: "Recent runs" }).locator("tbody tr");
+    const history = page.getByRole("region", { name: "Recent runs" });
+    await history.getByRole("button", { name: /^Recent runs/ }).click();
+    const runs = history.locator("tbody tr");
     await expect(runs.first()).toBeVisible();
     const before = await runs.count();
     await page.getByRole("button", { name: "Sync", exact: true }).hover();
@@ -110,7 +206,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
 
   test("a document opens with its PDF, loaded through Caddy", async () => {
     const file = page.waitForResponse((r) => /\/versions\/[^/]+\/file$/.test(r.url()) && [200, 206].includes(r.status()));
-    await page.goto("/documents");
+    await page.goto(DOCUMENT_ROWS);
     await page.getByText("PNT-014-rev3").first().click();
     expect((await file).headers()["content-type"]).toBe("application/pdf");
     await expect(page.locator("canvas").first()).toBeVisible();
@@ -175,7 +271,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/v1/sources/"));
     await page.getByRole("button", { name: "Save" }).click();
     expect((await saved).ok()).toBe(true);
-    await page.goto("/documents"); // the reader never lost sight of the documents
+    await page.goto(DOCUMENT_ROWS); // the reader never lost sight of the documents
     await expect(page.getByText("PNT-014-rev3").first()).toBeVisible();
   });
 
@@ -196,7 +292,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     expect((await restrict({ access: "restricted", readers: [me.id] })).ok()).toBe(true);
 
     const screen = await (await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: await cleo.storageState() })).newPage();
-    await screen.goto("/documents");
+    await screen.goto(DOCUMENT_ROWS);
     await expect(screen.getByText("No documents match these filters.")).toBeVisible(); // the folder is the only source so far
     await expect(screen.getByText("PNT-014-rev3")).toHaveCount(0);
     expect((await cleo.get(`/api/v1/documents/${golden?.id}`)).status()).toBe(404);
@@ -223,7 +319,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await expect(page.getByText("docs2 added")).toBeVisible();
     await expect(page.getByRole("region", { name: "Connected sources" }).getByText("docs2", { exact: true })).toBeVisible();
     await expect(async () => {
-      await page.goto("/documents");
+      await page.goto(DOCUMENT_ROWS);
       await expect(page.getByText("second-folder").first()).toBeVisible({ timeout: 2_000 });
     }).toPass(INDEXING);
   });
@@ -236,18 +332,19 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await page.getByRole("button", { name: "Upload", exact: true }).click();
     await expect(page.getByText(/Atlas is indexing 1 file/)).toBeVisible();
     await expect(async () => {
-      await page.goto("/documents");
+      await page.goto(DOCUMENT_ROWS);
       await expect(page.getByText("uploaded-sample").first()).toBeVisible({ timeout: 2_000 });
     }).toPass(INDEXING);
   });
 
   test("a document's code is corrected from its page and marked as corrected by hand", async () => {
-    await page.goto("/documents");
+    await page.goto(DOCUMENT_ROWS);
     await page.getByText("uploaded-sample").first().click();
     await page.getByRole("button", { name: "Edit details" }).click();
     await page.getByLabel("Code", { exact: true }).fill("UP-001");
     await page.getByRole("button", { name: "Save details" }).click();
     await expect(page.getByText("Details saved")).toBeVisible();
+    await page.getByRole("button", { name: "Where each value came from" }).click();
     await expect(page.getByText("Corrected by hand").first()).toBeVisible();
     await page.reload();
     await expect(page.getByText("UP-001").first()).toBeVisible();
@@ -264,15 +361,16 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     expect((await hana.get("/api/v1/users")).status()).toBe(403);
 
     const editor = await (await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: await fran.storageState() })).newPage();
-    await editor.goto("/documents");
+    await editor.goto(DOCUMENT_ROWS);
     await editor.getByText("uploaded-sample").first().click();
     await editor.getByRole("button", { name: "Edit details" }).click();
-    await editor.getByLabel("Owner").selectOption({ label: ADMIN.name });
+    await editor.getByLabel("Owner").click();
+    await editor.getByRole("option", { name: ADMIN.name }).getByRole("button").click();
     await editor.getByRole("button", { name: "Save details" }).click();
     await expect(editor.getByText("Details saved")).toBeVisible();
 
     const reader = await (await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: await hana.storageState() })).newPage();
-    await reader.goto("/documents");
+    await reader.goto(DOCUMENT_ROWS);
     await reader.getByText("uploaded-sample").first().click();
     await expect(reader.getByText(ADMIN.name).first()).toBeVisible();
     await expect(reader.getByText("No owner").locator("visible=true")).toHaveCount(0); // the page keeps hidden copies of the header
@@ -280,12 +378,15 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
   });
 
   test("an uploaded document is deleted from its page and a folder document has no delete", async () => {
-    await page.goto("/documents");
+    await page.goto(DOCUMENT_ROWS);
     await page.getByText("second-folder").first().click();
     await expect(page.getByRole("heading", { name: "Metadata" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Hold to delete/ })).toHaveCount(0);
-    await page.goto("/documents");
+    await expect(page.getByRole("button", { name: "Edit details" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(0);
+    await page.goto(DOCUMENT_ROWS);
     await page.getByText("uploaded-sample").first().click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete document…" }).click();
     const remove = page.getByRole("button", { name: /Hold to delete/ });
     await remove.hover();
     await page.mouse.down();
@@ -293,7 +394,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await page.mouse.up();
     await expect(page).toHaveURL(/\/documents$/);
     await expect(async () => { // the document is retired by a job a moment later
-      await page.reload();
+      await page.goto(DOCUMENT_ROWS);
       await expect(page.getByText("uploaded-sample")).toHaveCount(0, { timeout: 2_000 });
     }).toPass({ timeout: 60_000 });
   });
@@ -301,14 +402,16 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
   test("a folder source is removed from the Sources screen and its documents disappear", async () => {
     await page.goto("/sources");
     await page.waitForLoadState("networkidle");
-    const remove = page.getByRole("button", { name: "Remove source docs2" });
+    await page.getByRole("button", { name: "More actions for docs2" }).click();
+    await page.getByRole("menuitem", { name: "Remove source…" }).click();
+    const remove = page.getByRole("button", { name: "Hold to remove" });
     await remove.hover();
     await page.mouse.down();
     await page.waitForTimeout(1_500); // the button is held, not clicked
     await page.mouse.up();
     await expect(page.getByRole("region", { name: "Connected sources" }).getByText("docs2", { exact: true })).toHaveCount(0);
     await expect(async () => { // the documents are retired by a job a moment later
-      await page.goto("/documents");
+      await page.goto(DOCUMENT_ROWS);
       await expect(page.getByText("PNT-014-rev3").first()).toBeVisible({ timeout: 2_000 });
       await expect(page.getByText("second-folder")).toHaveCount(0, { timeout: 2_000 });
     }).toPass({ timeout: 60_000 });
@@ -327,8 +430,13 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     expect(refused, "no Pro endpoint is asked for without the feature").toEqual([]);
     await page.goto("/settings");
     await page.locator('input[type="file"]').setInputFiles({ name: "forged.lic", mimeType: "text/plain", buffer: Buffer.from("not a license") });
+    await openLicense(page);
     await expect(page.getByRole("alert").filter({ hasText: "The file is not a license file." })).toBeVisible();
     await expect(page.getByText("Atlas Core (open source)")).toBeVisible();
+  });
+
+  test("a Pro screen opened without a license says it is part of Pro", async () => {
+    test.skip(PRO || !HAS_PRO_SCREENS, "needs the Pro screens, and no license to open them");
     for (const path of ["/alerts", "/map"]) {
       await page.goto(path);
       await expect(page.getByText("Part of Atlas Pro.")).toBeVisible();
@@ -343,6 +451,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await page.getByRole("button", { name: "Add person" }).click();
     await page.getByLabel("Full name").fill(BEA.name);
     await page.getByLabel("Work email").fill(BEA.email);
+    await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByText("Shown once.")).toBeVisible();
     const oneTime = ((await page.locator("code").first().textContent()) ?? "").trim();
@@ -366,6 +475,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
 
   /** Holds a button down long enough to confirm it, as a person does. */
   async function hold(button: Locator) {
+    await button.evaluate((b) => b.scrollIntoView({ block: "center" })); // a panel footer may cover it, as for a person
     await button.hover();
     await page.mouse.down();
     await page.waitForTimeout(1_500); // the button is held, not clicked
@@ -380,11 +490,14 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     const openRecovery = async () => {
       await page.goto("/users");
       await page.getByRole("button", { name: "Edit roles for Eli Recover" }).click();
+      await page.getByRole("button", { name: "Account", exact: true }).click();
     };
 
     await openRecovery();
+    await page.getByRole("button", { name: "Hold to delete" }).evaluate((b) => b.scrollIntoView({ block: "center" }));
+    await expect(page.getByRole("heading", { name: "Roles for Eli Recover" })).toBeInViewport(); // only the body scrolls, never the window
     await hold(page.getByRole("button", { name: "Hold to reset password" }));
-    await expect(page.getByText("Shown once.")).toBeVisible();
+    await expect(page.getByText("Shown once. Give them")).toBeVisible(); // the panel before it also says "shown once"
     const oneTime = ((await page.locator("code").first().textContent()) ?? "").trim();
     await page.getByRole("button", { name: "Done" }).click();
     expect((await eli.get("/api/v1/me")).status()).toBe(401); // the old sessions are closed
@@ -430,9 +543,19 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await page.getByRole("button", { name: "Save roles" }).click();
     await expect(page.getByText("Roles updated for Nia Roles")).toBeVisible();
 
+    await page.getByRole("button", { name: "Edit roles for Nia Roles" }).click();
+    await page.getByLabel("Department").fill("Quality");
+    await page.getByRole("dialog").getByLabel("Reports to").click();
+    await page.getByRole("option", { name: ADMIN.name }).getByRole("button").click();
+    await page.getByRole("button", { name: "Save team" }).click();
+    await expect(page.getByText("Team updated for Nia Roles")).toBeVisible();
+
     await page.reload();
+    const team = page.getByRole("list", { name: `Team of ${ADMIN.name}` });
+    await expect(team.getByRole("button", { name: "Edit roles for Nia Roles" })).toContainText("Quality");
     await page.getByRole("button", { name: "Edit roles for Nia Roles" }).click();
     await expect(page.getByRole("checkbox", { name: /Edit metadata/ })).toBeChecked();
+    await page.getByRole("button", { name: "Account", exact: true }).click();
     await hold(page.getByRole("button", { name: "Hold to delete" }));
     await expect(page.getByText("Nia Roles's account was deleted")).toBeVisible();
     await page.reload();
@@ -446,6 +569,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     }
     const next = page.waitForRequest((r) => /\/api\/v1\/users\?.*cursor=/.test(r.url()));
     await page.goto("/users");
+    await page.getByRole("radio", { name: "Rows" }).click();
     await page.getByText(/\d+ loaded/).scrollIntoViewIfNeeded();
     await next;
     const all = page.getByText(/\d+ loaded, that is all/);
@@ -525,7 +649,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     const reader = await (await openAs(browser, baseURL, mei)).newPage();
     const sources = reader.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sources", exact: true });
 
-    await reader.goto("/documents");
+    await reader.goto(DOCUMENT_ROWS);
     await expect(reader.getByText("PNT-014-rev3").first()).toBeVisible();
     await expect(sources).toHaveCount(0);
 
@@ -557,7 +681,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
 
   test("a password is changed from the account menu and the old one stops working", async () => {
     const NEXT = "a-newer-long-password-2";
-    await page.goto("/documents");
+    await page.goto(DOCUMENT_ROWS);
     await page.getByRole("button", { name: /^Account/ }).click();
     await page.getByRole("menuitem", { name: "Change password" }).click();
     await page.getByLabel("Current password").fill(ADMIN.password);
@@ -581,7 +705,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
   test("without a session the app asks to sign in and returns to the page afterwards", async () => {
     await page.goto("about:blank"); // leave the screen first: its own requests would redirect while the test navigates
     await page.context().clearCookies();
-    await page.goto("/documents");
+    await page.goto(DOCUMENT_ROWS);
     await expect(page).toHaveURL(/\/login\?next=%2Fdocuments/);
     await page.getByLabel("Email").fill(ADMIN.email);
     await page.getByLabel("Password", { exact: true }).fill("not-the-password");
@@ -593,7 +717,13 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "Enter your code" })).toBeVisible();
     await typeCode(page);
-    await expect(page).toHaveURL(/\/documents$/);
+    await expect(page).toHaveURL(/\/documents\?view=rows$/);
+  });
+
+  test("the interface wears the Graphite palette", async () => {
+    await page.goto(DOCUMENT_ROWS);
+    await expect(page.locator("html")).toHaveAttribute("data-palette", "graphite");
+    await expect(page.getByRole("button", { name: /palette/i })).toHaveCount(0);
   });
 
   test("the interface sends a content security policy and the whole journey broke none of it", async () => {
@@ -607,7 +737,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
   test("a session the server no longer knows sends the browser back to sign in", async () => {
     await page.goto("about:blank");
     await page.context().addCookies([{ name: "atlas_session", value: "forged", url: "https://localhost", httpOnly: true, secure: true }]);
-    await page.goto("/documents");
+    await page.goto(DOCUMENT_ROWS);
     await expect(page).toHaveURL(/\/login\?next=/);
   });
 });

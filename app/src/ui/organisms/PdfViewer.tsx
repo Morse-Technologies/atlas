@@ -12,10 +12,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.m
 export type Highlight = { page: number; x: number; y: number; w: number; h: number; label: string; band?: BandKind };
 
 /** A PDF page fitted to the column, with the cited passage marked in the accent. Points are PDF units, top-left origin. */
-const NARROW_BELOW_PX = 640;
-const PAGE_GUTTER_PX = 48;
+const NARROW_BELOW_PX = 480;
 const MAX_PAGE_PX = 900;
-const MIN_PAGE_PX = 760;
+const PHONE_PAGE_PX = 760;
 const MIN_RENDER_PX = 240;
 
 export default function PdfViewer({ src, initialPage = 1, highlight, pageWidthPts = 595 }: {
@@ -33,12 +32,16 @@ export default function PdfViewer({ src, initialPage = 1, highlight, pageWidthPt
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => { setNarrow(e.contentRect.width < NARROW_BELOW_PX); setWidth(Math.max(Math.min(e.contentRect.width - PAGE_GUTTER_PX, MAX_PAGE_PX), MIN_PAGE_PX)); });
+    const ro = new ResizeObserver(([e]) => {
+      const room = e.contentRect.width; // already without the pane's own padding
+      setNarrow(room < NARROW_BELOW_PX);
+      setWidth(room < NARROW_BELOW_PX ? PHONE_PAGE_PX : Math.min(room, MAX_PAGE_PX));
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  // shortcut: pages never render narrower than 760px (readable text on phones, pan sideways); no fit-to-width on small screens.
+  // shortcut: on phones the page stays 760px wide (readable text, pan sideways); add pinch-to-zoom if people ask for fit-to-width.
   const renderWidth = Math.max(width * zoom, MIN_RENDER_PX);
   const scale = renderWidth / pageWidthPts;
   const showMark = highlight && highlight.page === page;
@@ -99,7 +102,7 @@ export default function PdfViewer({ src, initialPage = 1, highlight, pageWidthPt
                   className={cn("pointer-events-none absolute rounded-[3px] bg-accent/12 ring-2 ring-accent animate-band-in")}
                   style={{ left: highlight.x * scale, top: highlight.y * scale, width: highlight.w * scale, height: highlight.h * scale }}
                 >
-                  <span className={cn("absolute top-0 left-full ml-3 hidden rounded-[3px] sm:block px-1.5 py-0.5 text-small font-bold whitespace-nowrap text-white", bandBg[highlight.band ?? "procedure"])}>
+                  <span className={cn("absolute right-0 bottom-full mb-1 hidden rounded-[3px] sm:block px-1.5 py-0.5 text-small font-bold whitespace-nowrap text-white", bandBg[highlight.band ?? "procedure"])}>
                     {highlight.label}
                   </span>
                 </div>

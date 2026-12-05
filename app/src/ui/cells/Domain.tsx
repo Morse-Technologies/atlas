@@ -2,13 +2,17 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Alert, AlertStatus, Citation, DocStatus, Document, PersonName, ProvenanceSource, Severity, Source } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
-import { Avatar, Band, Dot, Pill, type Tone } from "@/ui/atoms";
+import { daysUntil } from "@/lib/format";
+import { Avatar, Band, BandSwatch, Dot, Pill, type Tone } from "@/ui/atoms";
 
 /* Status pills: one mark per row, pale tint with dark ink ------------------------------------------ */
 const docStatus: Record<DocStatus, [Tone, string]> = {
   current: ["positive", "Current"], draft: ["warning", "Draft"], obsolete: ["negative", "Obsolete"], unknown: ["neutral", "Unknown"],
 };
-export const DocStatusPill = ({ status }: { status: DocStatus }) => <Pill tone={docStatus[status][0]}>{docStatus[status][1]}</Pill>;
+/** The normal state stays grey text; only a state somebody should notice is coloured. */
+export const DocStatusPill = ({ status }: { status: DocStatus }) => status === "current"
+  ? <span className="flex-none text-small text-muted">{docStatus[status][1]}</span>
+  : <Pill tone={docStatus[status][0]}>{docStatus[status][1]}</Pill>;
 
 const sev: Record<Severity, { label: string; bars: number; ink: string }> = {
   high: { label: "High", bars: 3, ink: "text-[var(--pill-negative-ink)] dark:text-negative" },
@@ -33,9 +37,9 @@ const alertStatus: Record<AlertStatus, [Tone, string]> = {
 };
 export const AlertStatusPill = ({ status }: { status: AlertStatus }) => <Pill tone={alertStatus[status][0]}>{alertStatus[status][1]}</Pill>;
 
-const sourceStatus: Record<Source["status"], [Tone, string]> = { active: ["positive", "Syncing"], paused: ["neutral", "Paused"], error: ["negative", "Needs attention"] };
+const sourceStatus: Record<Source["status"], [Tone, string]> = { active: ["neutral", "Syncing"], paused: ["neutral", "Paused"], error: ["negative", "Needs attention"] };
 export const SourceStatus = ({ status }: { status: Source["status"] }) => (
-  <span className="inline-flex items-center gap-1.5 text-body whitespace-nowrap"><Dot tone={sourceStatus[status][0]} />{sourceStatus[status][1]}</span>
+  <span className={cn("inline-flex items-center gap-1.5 text-body whitespace-nowrap", status !== "error" && "text-muted")}><Dot tone={sourceStatus[status][0]} />{sourceStatus[status][1]}</span>
 );
 
 export const ruleLabel: Record<Alert["rule"], string> = {
@@ -53,11 +57,12 @@ export const ruleLabel: Record<Alert["rule"], string> = {
 const prov: Record<ProvenanceSource, string> = {
   manual: "Corrected by hand", titleblock: "Title block", path: "Folder path", erp: "ERP", llm: "Inferred by the model",
 };
+export const provenanceText = (source: ProvenanceSource, confidence: number) =>
+  source === "manual" ? prov[source] : `${prov[source]}, ${Math.round(confidence * 100)} %`;
 export function ProvenanceTag({ source, confidence }: { source: ProvenanceSource; confidence: number }) {
   return (
     <span className={cn("inline-flex items-center text-small whitespace-nowrap", source === "llm" ? "text-[var(--pill-warning-ink)]" : "text-muted")}>
-      {prov[source]}
-      {source !== "manual" && <span className="num">, {Math.round(confidence * 100)} %</span>}
+      <span className="num">{provenanceText(source, confidence)}</span>
     </span>
   );
 }
@@ -79,11 +84,12 @@ export function DocFurniture({ doc, owner, className }: { doc: Document; owner?:
   );
 }
 
-/** A document code as a compact band: how a document looks wherever it is mentioned. */
+/** How a document is mentioned in lists and text: neutral, with a swatch for its kind. Full bands are kept for evidence. */
 export function DocChip({ doc, className }: { doc: Pick<Document, "code" | "title" | "band">; className?: string }) {
   return (
-    <span className={cn("inline-flex max-w-full flex-none align-middle", className)}>
-      <Band kind={doc.code ? doc.band : "muted"} size="xs" arrow={false}>{!doc.code ? doc.title : doc.code}</Band>
+    <span data-chip className={cn("inline-flex h-6 max-w-full min-w-0 flex-none items-center gap-1.5 rounded-[6px] bg-text/[0.08] px-2 align-middle text-small font-medium text-text num", className)}>
+      {doc.code && <BandSwatch kind={doc.band} />}
+      <span className="truncate">{doc.code || doc.title}</span>
     </span>
   );
 }
@@ -106,6 +112,9 @@ export function WithDocChips({ text, docs }: { text: string; docs: Document[] })
 }
 
 export const docLabel = (d: Pick<Document, "code" | "title">) => (!d.code ? d.title : d.code);
+/** A current document whose review date has passed. */
+export const isOverdue = (d: Document) => d.status === "current" && !!d.reviewDueAt && daysUntil(d.reviewDueAt) < 0;
+
 export const revOf = (d: Document) => d.versions.find((v) => v.id === d.currentVersionId)?.revision ?? "n/a";
 
 /* Citation band with its quote: the signature unit of evidence ------------------------------------------- */
@@ -120,7 +129,6 @@ export function CitationCard({
       onMouseEnter={() => onHover?.(citation.n)}
       onMouseLeave={() => onHover?.(null)}
       className="animate-band-in"
-      style={{ animationDelay: `${citation.n * 70}ms` }}
     >
       <Link href={href} onFocus={() => onHover?.(citation.n)} onBlur={() => onHover?.(null)} className="block rounded-[4px] outline-offset-2"
         aria-label={`Source ${citation.n}: ${docLabel(doc)} revision ${revOf(doc)}, section ${citation.section}, page ${citation.page}. Open in viewer`}>
@@ -146,6 +154,19 @@ export function DocBandLink({ doc, href, suffix }: { doc: Document; href: string
       <Band kind={doc.band} className="transition-transform duration-[var(--dur-2)] ease-out group-hover:-translate-x-0.5">
         {docLabel(doc)} rev.{revOf(doc)}{suffix ? <span className="font-normal opacity-90">, {suffix}</span> : null}
       </Band>
+    </Link>
+  );
+}
+
+/* A document as a whole-row link: chip, title and one note under it ----------------------------------------- */
+export function DocRowLink({ doc, note }: { doc: Document; note: ReactNode }) {
+  return (
+    <Link href={`/documents/${doc.id}`} className="-mx-3 flex min-h-11 items-center gap-3 rounded-control px-3 py-1.5 hover:bg-raised">
+      <DocChip doc={doc} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-body">{doc.title}</span>
+        <span className="truncate text-small text-muted num">{note}</span>
+      </span>
     </Link>
   );
 }

@@ -20,13 +20,13 @@ const dayAt = (daysAgo: number, h: number, m = 0) => {
 
 /* People ------------------------------------------------------------------ */
 export const people: Person[] = [
-  { id: "u-admin", name: "Admin", email: "admin@admin.es", department: "IT", roles: ["admin", "curator"], isActive: true, lastActiveAt: ago(0), hue: 190, mustChangePassword: false },
-  { id: "u-lucia", name: "Lucía Marín", email: "lucia.marin@plantanorte.example", department: "Quality", roles: ["curator", "editor_metadata", "organizer_approver"], isActive: true, lastActiveAt: ago(2 * 60_000), hue: 168, mustChangePassword: false },
-  { id: "u-javier", name: "Javier García", email: "javier.garcia@plantanorte.example", department: "Quality", roles: ["editor_metadata", "viewer"], isActive: true, lastActiveAt: ago(3 * 3_600_000), hue: 32, mustChangePassword: false },
-  { id: "u-ana", name: "Ana Torres", email: "ana.torres@plantanorte.example", department: "IT", roles: ["admin"], isActive: true, lastActiveAt: ago(26 * 60_000), hue: 222, mustChangePassword: false },
-  { id: "u-pablo", name: "Pablo Ruiz", email: "pablo.ruiz@plantanorte.example", department: "Maintenance", roles: ["viewer"], isActive: true, lastActiveAt: ago(9 * 60_000), hue: 98, mustChangePassword: false },
-  { id: "u-marta", name: "Marta Vidal", email: "marta.vidal@plantanorte.example", department: "Compliance", roles: ["auditor"], isActive: true, lastActiveAt: ago(6 * DAY), hue: 300, mustChangePassword: false },
-  { id: "u-diego", name: "Diego Ortega", email: "diego.ortega@plantanorte.example", department: "Production", roles: ["viewer"], isActive: false, lastActiveAt: ago(41 * DAY), hue: 8, mustChangePassword: false },
+  { id: "u-admin", name: "Admin", email: "admin@admin.es", department: "IT", managerId: null, roles: ["admin", "curator"], isActive: true, lastActiveAt: ago(0), hue: 190, mustChangePassword: false },
+  { id: "u-lucia", name: "Lucía Marín", email: "lucia.marin@plantanorte.example", department: "Quality", managerId: "u-admin", roles: ["curator", "editor_metadata", "organizer_approver"], isActive: true, lastActiveAt: ago(2 * 60_000), hue: 168, mustChangePassword: false },
+  { id: "u-javier", name: "Javier García", email: "javier.garcia@plantanorte.example", department: "Quality", managerId: "u-lucia", roles: ["editor_metadata", "viewer"], isActive: true, lastActiveAt: ago(3 * 3_600_000), hue: 32, mustChangePassword: false },
+  { id: "u-ana", name: "Ana Torres", email: "ana.torres@plantanorte.example", department: "IT", managerId: "u-admin", roles: ["admin"], isActive: true, lastActiveAt: ago(26 * 60_000), hue: 222, mustChangePassword: false },
+  { id: "u-pablo", name: "Pablo Ruiz", email: "pablo.ruiz@plantanorte.example", department: "Maintenance", managerId: "u-diego", roles: ["viewer"], isActive: true, lastActiveAt: ago(9 * 60_000), hue: 98, mustChangePassword: false },
+  { id: "u-marta", name: "Marta Vidal", email: "marta.vidal@plantanorte.example", department: "Compliance", managerId: "u-lucia", roles: ["auditor"], isActive: true, lastActiveAt: ago(6 * DAY), hue: 300, mustChangePassword: false },
+  { id: "u-diego", name: "Diego Ortega", email: "diego.ortega@plantanorte.example", department: "Production", managerId: "u-admin", roles: ["viewer"], isActive: false, lastActiveAt: ago(41 * DAY), hue: 8, mustChangePassword: false },
 ];
 export const ME_ID = "u-admin";
 

@@ -1,9 +1,9 @@
 "use client";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { newKey, useSourceActions } from "@/features/hooks";
 import { Button, Input, Spinner } from "@/ui/atoms";
-import { Field, Sheet } from "@/ui/cells";
+import { Field, Modal } from "@/ui/cells";
 import { FolderPicker, folderName, type FolderState } from "./FolderPicker";
 
 const EMPTY: FolderState = { folder: "", check: "idle", checkDetail: "" };
@@ -18,7 +18,7 @@ function AddFolderForm({ onAdded }: { onAdded: () => void }) {
     onError: (e: Error) => toast.error(e.message),
   });
   return (
-    <form className="flex flex-col gap-4 p-5" onSubmit={(e) => { e.preventDefault(); add(); }}>
+    <form className="flex flex-col gap-4 p-6" onSubmit={(e) => { e.preventDefault(); add(); }}>
       <FolderPicker {...state} onChange={(patch) => setState({ ...state, ...patch })} />
       <Field label="Name">{({ id }) => <Input id={id} value={shownName} onChange={(e) => setName(e.target.value)} />}</Field>
       <Button type="submit" variant="primary" disabled={state.check !== "ok" || !shownName.trim() || create.isPending}>
@@ -31,8 +31,8 @@ function AddFolderForm({ onAdded }: { onAdded: () => void }) {
 /** "Add folder": the same read-only check as the setup wizard, then the source and its first scan. */
 export function AddFolder({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Add folder" description="Atlas reads it where it is and never changes it.">
+    <Modal open={open} onOpenChange={onOpenChange} title="Add folder" description="Atlas reads it where it is and never changes it.">
       <AddFolderForm onAdded={() => onOpenChange(false)} />
-    </Sheet>
+    </Modal>
   );
 }

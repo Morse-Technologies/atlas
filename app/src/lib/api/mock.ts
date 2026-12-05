@@ -1,5 +1,6 @@
 // In-memory implementation of AtlasApi over the fictional plant. Swap for the OpenAPI client later;
 // components only ever see AtlasApi through features/* hooks.
+import { reportsThrough } from "@/lib/orgTree";
 import * as plant from "@/lib/mocks/plant";
 import { demoNow as clockNow } from "@/lib/demo/clock";
 import { SESSION_COOKIE, SESSION_MAX_AGE_S } from "@/lib/auth";
@@ -46,7 +47,7 @@ const db = {
 function removePerson(id: string) {
   const admins = db.people.filter((p) => p.isActive && p.roles.includes("admin"));
   if (admins.length === 1 && admins[0].id === id) throw new Error("The last admin can't be deleted.");
-  db.people = db.people.filter((p) => p.id !== id);
+  db.people = db.people.filter((p) => p.id !== id).map((p) => (p.managerId === id ? { ...p, managerId: null } : p));
 }
 
 /** Dev switch so the Core (unlicensed) experience can be previewed. */
@@ -288,10 +289,17 @@ export const mockApi: AtlasApi = {
     p.roles = roles;
     return clone(p);
   }),
+  updatePlacement: (id, placement, key) => once(key, async () => {
+    await wait(220);
+    if (placement.managerId && reportsThrough(db.people, placement.managerId, id)) throw new Error("A person cannot report to themselves, directly or through others.");
+    const p = db.people.find((x) => x.id === id) as Person;
+    Object.assign(p, placement);
+    return clone(p);
+  }),
   async createUser(input) {
     await wait(300);
     if (db.people.some((p) => p.email.toLowerCase() === input.email.toLowerCase())) throw new Error("An account with this e-mail exists.");
-    const person: Person = { id: `u-${Date.now().toString(36)}`, name: input.name, email: input.email, department: "", roles: input.roles,
+    const person: Person = { id: `u-${Date.now().toString(36)}`, name: input.name, email: input.email, department: "", managerId: null, roles: input.roles,
       isActive: true, lastActiveAt: null, hue: input.name.length * 37 % 360, mustChangePassword: true };
     db.people.push(person);
     return { person: clone(person), password: "demo-one-time-password", totpUri: input.secondFactor ? "otpauth://totp/Atlas:demo?secret=JBSWY3DPEHPK3PXP&issuer=Atlas" : null };

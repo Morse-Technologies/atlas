@@ -4,6 +4,8 @@ import { HOME_PATH } from "./src/lib/edition";
 const nextConfig: NextConfig = {
   // A self-contained server for the Docker image (deploy/compose); it needs no node_modules at runtime.
   output: "standalone",
+  // Ravens Night ships TypeScript sources.
+  transpilePackages: ["ravennight"],
   cacheComponents: true,
   partialPrefetching: true,
   // Home is the Dashboard in Pro, the Assistant in Core. A config redirect avoids a page that only throws NEXT_REDIRECT during prerender.
