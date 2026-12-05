@@ -139,13 +139,26 @@ func (s *Service) generate(ctx context.Context, t *turn, sink Sink) {
 	}
 	defer s.slots.Release(1)
 	var text strings.Builder
-	err = s.LLM.Stream(ctx, llm.Request{Messages: messages, MaxTokens: answerMaxTokens, Priority: askPriority},
+	err = s.streamWhileTalking(ctx, llm.Request{Messages: messages, MaxTokens: answerMaxTokens, Priority: askPriority},
 		func(tok string) error { text.WriteString(tok); return sink.Token(tok) })
 	if err != nil {
 		t.interrupt(text.String())
 		return
 	}
 	t.applyCitations(text.String())
+}
+
+// streamWhileTalking gives up on a model that goes quiet: a stalled stream would hold its generation slot for as
+// long as the person waits.
+func (s *Service) streamWhileTalking(ctx context.Context, req llm.Request, onToken func(string) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	quiet := time.AfterFunc(s.tokenIdleLimit, cancel)
+	defer quiet.Stop()
+	return s.LLM.Stream(ctx, req, func(token string) error {
+		quiet.Reset(s.tokenIdleLimit)
+		return onToken(token)
+	})
 }
 
 // applyCitations checks the model's text against the passages it was given. An answer with no valid citation

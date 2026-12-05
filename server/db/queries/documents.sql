@@ -173,7 +173,8 @@ SELECT count(*)::int FROM documents.document_versions WHERE state IN ('processin
 SELECT count(*)::int FROM documents.document_versions WHERE state = 'retrying';
 
 -- name: GetDocumentACLSet :one
-SELECT acl_set_id FROM documents.documents WHERE id = @id;
+-- Locked until the passages are published: a change of the source's readers waits instead of being overwritten.
+SELECT acl_set_id FROM documents.documents WHERE id = @id FOR SHARE;
 
 -- name: SetSourceDocumentsACL :exec
 UPDATE documents.documents SET acl_set_id = sqlc.narg(acl_set_id) WHERE source_id = @source_id;

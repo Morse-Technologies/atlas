@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 
 	"github.com/google/uuid"
@@ -92,6 +93,7 @@ func (s *Service) searchBoth(ctx context.Context, l lookup) (lexical, vector []u
 	g.Go(func() error {
 		var searchErr error
 		if vector, searchErr = s.searchVectors(gctx, l); searchErr != nil {
+			slog.WarnContext(ctx, "search by meaning unavailable", "error", searchErr)
 			notes = append(notes, "Search by meaning is unavailable; results come from matching words only.")
 		}
 		return nil
@@ -211,6 +213,7 @@ func (s *Service) rerank(ctx context.Context, question string, cands []candidate
 	}
 	scores, err := s.Reranker.Rerank(ctx, question, texts)
 	if err != nil || len(scores) != len(cands) {
+		slog.WarnContext(ctx, "reranker unavailable", "error", err, "scores", len(scores), "candidates", len(cands))
 		out.Notes = []string{"Ranking is approximate: the reranker is unavailable."}
 		return out
 	}

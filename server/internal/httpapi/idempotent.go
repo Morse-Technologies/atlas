@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -89,11 +90,18 @@ func (s *Server) serveOnce(w http.ResponseWriter, r *http.Request, o once) {
 func (s *Server) settle(ctx context.Context, req idempotency.Request, rec *recorder) {
 	ctx = context.WithoutCancel(ctx) // the client may be gone; the key must still be settled
 	if rec.status >= http.StatusInternalServerError || rec.overflow {
-		_ = s.Idempotency.Release(ctx, req)
+		logUnsettled(ctx, s.Idempotency.Release(ctx, req))
 		return
 	}
 	out := idempotency.Outcome{Status: rec.status, ContentType: rec.Header().Get("Content-Type"), Body: rec.body.Bytes()}
-	_ = s.Idempotency.Finish(ctx, req, out)
+	logUnsettled(ctx, s.Idempotency.Finish(ctx, req, out))
+}
+
+// logUnsettled leaves a trace of a key that stays in progress: its retries are refused until it goes stale.
+func logUnsettled(ctx context.Context, err error) {
+	if err != nil {
+		slog.WarnContext(ctx, "idempotency key not settled", "error", err)
+	}
 }
 
 func fingerprint(r *http.Request, body []byte) string {

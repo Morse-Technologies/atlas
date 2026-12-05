@@ -152,9 +152,10 @@ func (q *Queries) GetDocument(ctx context.Context, id uuid.UUID) (DocumentsDocum
 }
 
 const getDocumentACLSet = `-- name: GetDocumentACLSet :one
-SELECT acl_set_id FROM documents.documents WHERE id = $1
+SELECT acl_set_id FROM documents.documents WHERE id = $1 FOR SHARE
 `
 
+// Locked until the passages are published: a change of the source's readers waits instead of being overwritten.
 func (q *Queries) GetDocumentACLSet(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, getDocumentACLSet, id)
 	var acl_set_id *uuid.UUID
