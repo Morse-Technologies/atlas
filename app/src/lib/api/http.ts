@@ -100,13 +100,14 @@ async function page<T>(path: string, query: Call["query"], cursor?: string): Pro
   return { items: camelizeKeys<T[]>(await res.json()), nextCursor: res.headers.get("Next-Cursor") };
 }
 
-const versionUrl = (d: Pick<Document, "id" | "currentVersionId">, file: "file" | "original") =>
-  `${BASE}/documents/${d.id}/versions/${d.currentVersionId}/${file}`;
+const versionUrl = (documentId: string, versionId: string, file: "file" | "original") =>
+  `${BASE}/documents/${documentId}/versions/${versionId}/${file}`;
 
 /** Gives a document the address of its current PDF (when the viewer can show it) and of its original file. */
 const withFile = (d: Document): Document => {
-  const hasPreview = d.versions.some((v) => v.id === d.currentVersionId && v.preview);
-  return { ...d, sample: hasPreview ? versionUrl(d, "file") : undefined, originalUrl: versionUrl(d, "original") };
+  const versions = d.versions.map((v) => ({ ...v, sample: v.preview ? versionUrl(d.id, v.id, "file") : undefined }));
+  const sample = versions.find((v) => v.id === d.currentVersionId)?.sample;
+  return { ...d, versions, sample, originalUrl: versionUrl(d.id, d.currentVersionId, "original") };
 };
 
 function documentQuery(f: DocumentFilter = {}): Call["query"] {

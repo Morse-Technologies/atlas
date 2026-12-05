@@ -28,6 +28,9 @@ type Actor struct {
 	UserID   uuid.UUID
 }
 
+// scope is what row-level security lets this person read.
+func (a Actor) scope() db.Scope { return db.Scope{Tenant: a.TenantID, User: a.UserID} }
+
 // Question is what a person asks. ConversationID is uuid.Nil to start a new conversation.
 type Question struct {
 	Who            Actor
@@ -135,14 +138,19 @@ type Service struct {
 	Config
 	Now   func() time.Time
 	slots *semaphore.Weighted
+	// tokenIdleLimit is how long a model may say nothing before its answer is given up on.
+	tokenIdleLimit time.Duration
 
 	common commonTerms
 }
+
+// modelIdleLimit leaves room for the first token of a slow local model.
+const modelIdleLimit = 2 * time.Minute
 
 // NewService returns a Service that reads the real clock and runs at most MaxGenerations answers at once.
 func NewService(cfg Config) *Service {
 	if cfg.MaxGenerations <= 0 {
 		cfg.MaxGenerations = DefaultMaxGenerations
 	}
-	return &Service{Config: cfg, Now: time.Now, slots: semaphore.NewWeighted(cfg.MaxGenerations)}
+	return &Service{Config: cfg, Now: time.Now, slots: semaphore.NewWeighted(cfg.MaxGenerations), tokenIdleLimit: modelIdleLimit}
 }

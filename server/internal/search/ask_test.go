@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -221,5 +222,30 @@ func TestAFixedAnswerLanguageIsAddedToTheSystemPrompt(t *testing.T) {
 	svc.decide(context.Background(), tn, &recordingSink{})
 	if !strings.Contains(gen.seen[0].Content, "Always answer in Spanish.") {
 		t.Fatal("the system prompt lacks the language rule")
+	}
+}
+
+// quietLLM writes one token and then says nothing until it is given up on.
+type quietLLM struct{ scriptedLLM }
+
+func (quietLLM) Stream(ctx context.Context, _ llm.Request, onToken func(string) error) error {
+	if err := onToken("The torque is"); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestAModelThatGoesQuietIsGivenUpOn(t *testing.T) {
+	svc := NewService(Config{LLM: &quietLLM{}})
+	svc.tokenIdleLimit = 20 * time.Millisecond
+	c := passage("PNT-014", "Tighten to 40 Nm.")
+	c.Rerank = 0.9
+	tn := turnWith(c)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	svc.decide(ctx, tn, &recordingSink{})
+	if ctx.Err() != nil || len(tn.notes) == 0 || tn.notes[len(tn.notes)-1] != interruptedNote {
+		t.Fatalf("notes %v, context %v; want the answer interrupted by the idle limit", tn.notes, ctx.Err())
 	}
 }

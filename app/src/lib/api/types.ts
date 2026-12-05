@@ -50,6 +50,8 @@ export interface DocumentVersion {
   pages: number;
   /** The viewer can show this version (a PDF, or a format the server renders to PDF). */
   preview: boolean;
+  /** The PDF of this version, when it has a preview. */
+  sample?: string;
 }
 
 export interface FieldProvenance {

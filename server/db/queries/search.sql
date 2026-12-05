@@ -57,8 +57,12 @@ FROM (SELECT unnest(@chunk_ids::uuid[]) AS chunk_id, unnest(@version_ids::uuid[]
 SELECT * FROM search.answers WHERE conversation_id = ANY(@conversation_ids::uuid[]) ORDER BY asked_at, id;
 
 -- name: ListCitationsOf :many
-SELECT answer_id, n, document_id, version_id, label, page, section, quote, score, bbox
-FROM search.citations WHERE answer_id = ANY(@answer_ids::uuid[]) ORDER BY answer_id, n;
+-- The join keeps a stored quote from outliving access: a document that was deleted, or that row-level security
+-- hides from the person, takes its citations with it.
+SELECT c.answer_id, c.n, c.document_id, c.version_id, c.label, c.page, c.section, c.quote, c.score, c.bbox
+FROM search.citations c
+JOIN documents.documents d ON d.id = c.document_id AND d.deleted_at IS NULL
+WHERE c.answer_id = ANY(@answer_ids::uuid[]) ORDER BY c.answer_id, c.n;
 
 -- name: SetFeedback :execrows
 UPDATE search.answers SET feedback = @feedback WHERE id = @id AND user_id = @user_id;

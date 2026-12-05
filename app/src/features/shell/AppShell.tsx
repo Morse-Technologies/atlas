@@ -227,7 +227,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       }
       topbar={
         <TopBar scope={<><span className="truncate text-text">{orgName}</span><span aria-hidden>/</span><span className="truncate">{section}</span>{isDemoApi && <Pill className="ml-auto sm:ml-2">Demo data</Pill>}</>}>
-          <span role="status" aria-live="polite" className={`inline-flex items-center gap-1.5 text-small text-muted transition-opacity duration-[var(--dur-2)] ${fetching ? "opacity-100" : "opacity-0"}`}>
+          <span aria-hidden className={`inline-flex items-center gap-1.5 text-small text-muted transition-opacity duration-[var(--dur-2)] ${fetching ? "opacity-100" : "opacity-0"}`}>
             {/* mounted only while reading: its loop keeps running when merely transparent */}
             {fetching ? <><Spinner className="size-3" />Updating</> : null}
           </span>

@@ -159,8 +159,12 @@ func hasRole(roles []Role, want Role) bool {
 }
 
 func replaceRoles(ctx context.Context, q *accessdb.Queries, change RoleChange) error {
-	if _, err := q.GetUser(ctx, change.UserID); err != nil {
+	user, err := q.GetUser(ctx, change.UserID)
+	if err != nil {
 		return db.NotFoundIfNoRows(err, "user")
+	}
+	if needsTOTP(change.Roles) && user.TotpSecretEnc == nil {
+		return fmt.Errorf("this role needs a second factor: reset the person's second factor first: %w", errs.ErrInvalid)
 	}
 	if err := q.ClearRoles(ctx, change.UserID); err != nil {
 		return fmt.Errorf("clear roles: %w", err)

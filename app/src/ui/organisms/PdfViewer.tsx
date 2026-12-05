@@ -17,9 +17,10 @@ const MAX_PAGE_PX = 900;
 const PHONE_PAGE_PX = 760;
 const MIN_RENDER_PX = 240;
 
-export default function PdfViewer({ src, initialPage = 1, highlight, pageWidthPts = 595 }: {
-  src: string; initialPage?: number; highlight?: Highlight; pageWidthPts?: number;
-}) {
+const A4_WIDTH_PTS = 595;
+
+export default function PdfViewer({ src, initialPage = 1, highlight }: { src: string; initialPage?: number; highlight?: Highlight }) {
+  const [pageWidthPts, setPageWidthPts] = useState(A4_WIDTH_PTS); // until the page says its own
   const [pages, setPages] = useState(0);
   const [page, setPage] = useState(initialPage);
   const [zoom, setZoom] = useState(1);
@@ -84,6 +85,7 @@ export default function PdfViewer({ src, initialPage = 1, highlight, pageWidthPt
                 width={renderWidth}
                 renderAnnotationLayer={false}
                 renderTextLayer={!narrow}
+                onLoadSuccess={({ originalWidth }) => setPageWidthPts(originalWidth)}
                 onRenderSuccess={() => {
                   setSharp(`${page}-${renderWidth}`);
                   // Scroll only the page pane so the cited passage sits a third of the way down.

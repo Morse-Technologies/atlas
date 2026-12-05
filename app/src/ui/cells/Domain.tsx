@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { citedRevision } from "@/lib/answers";
 import type { ReactNode } from "react";
 import type { Alert, AlertStatus, Citation, DocStatus, Document, PersonName, ProvenanceSource, Severity, Source } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
@@ -131,9 +132,9 @@ export function CitationCard({
       className="animate-band-in"
     >
       <Link href={href} onFocus={() => onHover?.(citation.n)} onBlur={() => onHover?.(null)} className="block rounded-[4px] outline-offset-2"
-        aria-label={`Source ${citation.n}: ${docLabel(doc)} revision ${revOf(doc)}, section ${citation.section}, page ${citation.page}. Open in viewer`}>
+        aria-label={`Source ${citation.n}: ${docLabel(doc)} revision ${citedRevision(doc, citation.versionId)}, section ${citation.section}, page ${citation.page}. Open in viewer`}>
         <Band kind={doc.band} size="lg" active={active}>
-          {citation.n}, {docLabel(doc)} rev.{revOf(doc)}, §{citation.section.split(" ")[0]}, p.{citation.page}
+          {citation.n}, {docLabel(doc)} rev.{citedRevision(doc, citation.versionId)}, §{citation.section.split(" ")[0]}, p.{citation.page}
         </Band>
       </Link>
       <div className="px-0.5 pt-2.5 pb-5">

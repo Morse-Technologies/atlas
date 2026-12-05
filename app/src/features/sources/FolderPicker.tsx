@@ -31,7 +31,7 @@ export function FolderPicker({ folder, check, checkDetail, onChange }: Props) {
       <Field label="Folder path" help="A folder Atlas may read, for example /sources/docs." error={folder && !folderOk ? "Use \\\\server\\share or an absolute path." : undefined}>
         {({ id, describedBy, invalid }) => (
           <div className="flex gap-2">
-            <Input id={id} value={folder} onChange={(e) => onChange({ folder: e.target.value, check: "idle" })} placeholder="/sources/docs" aria-describedby={describedBy} aria-invalid={invalid} />
+            <Input id={id} value={folder} readOnly={check === "checking"} onChange={(e) => onChange({ folder: e.target.value, check: "idle" })} placeholder="/sources/docs" aria-describedby={describedBy} aria-invalid={invalid} />
             <Button variant="outline" size="lg" disabled={!folderOk || check === "checking"} onClick={runCheck}>
               {check === "checking" ? <Spinner /> : <FolderOpen />}Check
             </Button>

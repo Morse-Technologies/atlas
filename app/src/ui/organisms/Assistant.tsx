@@ -5,17 +5,16 @@ import { BookOpen, Check, ChevronDown, Copy, RotateCcw, ThumbsDown, ThumbsUp } f
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { gsap } from "gsap";
 import { reduced } from "@/lib/motion";
+import { citedRevision, viewerHref } from "@/lib/answers";
 import type { Answer, BandKind, Citation, ConversationSummary, Document, PersonName } from "@/lib/api/types";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { clockNow } from "@/lib/clock";
 import { fmtSeconds } from "@/lib/format";
 import { Band, BandSwatch, CiteMark, Kbd, Mark, Spinner, Tooltip, bandLabel, buttonStyles } from "@/ui/atoms";
-import { CitationCard, DocBandLink, docLabel, revOf } from "@/ui/cells";
+import { CitationCard, DocBandLink, docLabel } from "@/ui/cells";
 
 const COPY_FEEDBACK_MS = 1400;
-
-const viewerHref = (c: Citation, conversationId?: string) =>
-  `/documents/${c.documentId}?page=${c.page}&cite=${c.n}${c.bbox ? `&hl=${c.bbox.x},${c.bbox.y},${c.bbox.w},${c.bbox.h}` : ""}${conversationId ? `&from=${conversationId}` : ""}`;
 
 /* Composer: a floating rounded field, like a messaging app ----------------------------------------- */
 export function AskComposer({ placeholder = "Ask about a procedure, a policy or a norm", ...props }: {
@@ -161,8 +160,8 @@ export function AssistantMessage({
                   <li key={c.n} data-band
                     onMouseEnter={() => onHover(c.n)} onMouseLeave={() => onHover(null)}>
                     <Link href={viewerHref(c, conversationId)} className="block max-w-[520px] rounded-[4px] outline-offset-2"
-                      aria-label={`Source ${c.n}: ${docLabel(d)} revision ${revOf(d)}, page ${c.page}. Open in viewer`}>
-                      <Band kind={d.band} active={active === c.n}>{c.n}, {docLabel(d)} rev.{revOf(d)}, §{c.section.split(" ")[0]}, p.{c.page}</Band>
+                      aria-label={`Source ${c.n}: ${docLabel(d)} revision ${citedRevision(d, c.versionId)}, page ${c.page}. Open in viewer`}>
+                      <Band kind={d.band} active={active === c.n}>{c.n}, {docLabel(d)} rev.{citedRevision(d, c.versionId)}, §{c.section.split(" ")[0]}, p.{c.page}</Band>
                     </Link>
                   </li>
                 );
@@ -198,8 +197,9 @@ export function AssistantMessage({
               </Link>
             )}
             <IconAction label={copied ? "Copied" : "Copy answer"} onClick={() => {
-              navigator.clipboard?.writeText(answer.text.replace(/\s?\[\d+\]/g, ""));
-              setCopied(true); setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+              void copyText(answer.text.replace(/\s?\[\d+\]/g, "")).then((done) => {
+                setCopied(done); setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+              });
             }}>{copied ? <Check /> : <Copy />}</IconAction>
             {answer.outcome === "answered" && <>
               <IconAction label="Helpful" pressed={answer.feedback === "up"} onClick={() => onFeedback?.("up")}><ThumbsUp /></IconAction>

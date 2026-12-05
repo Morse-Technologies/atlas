@@ -376,8 +376,10 @@ func (q *Queries) ListAnswersOf(ctx context.Context, conversationIds []uuid.UUID
 }
 
 const listCitationsOf = `-- name: ListCitationsOf :many
-SELECT answer_id, n, document_id, version_id, label, page, section, quote, score, bbox
-FROM search.citations WHERE answer_id = ANY($1::uuid[]) ORDER BY answer_id, n
+SELECT c.answer_id, c.n, c.document_id, c.version_id, c.label, c.page, c.section, c.quote, c.score, c.bbox
+FROM search.citations c
+JOIN documents.documents d ON d.id = c.document_id AND d.deleted_at IS NULL
+WHERE c.answer_id = ANY($1::uuid[]) ORDER BY c.answer_id, c.n
 `
 
 type ListCitationsOfRow struct {
@@ -393,6 +395,8 @@ type ListCitationsOfRow struct {
 	Bbox       []byte
 }
 
+// The join keeps a stored quote from outliving access: a document that was deleted, or that row-level security
+// hides from the person, takes its citations with it.
 func (q *Queries) ListCitationsOf(ctx context.Context, answerIds []uuid.UUID) ([]ListCitationsOfRow, error) {
 	rows, err := q.db.Query(ctx, listCitationsOf, answerIds)
 	if err != nil {

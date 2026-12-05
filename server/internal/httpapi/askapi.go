@@ -121,26 +121,36 @@ func (e *eventSink) write(frame string) error {
 	return http.NewResponseController(e.w).Flush()
 }
 
-// keepAlive pings while the stream is open; the returned function stops it.
+// keepAlive pings while the stream is open. The returned function stops it and waits: nothing may write to the
+// response once the handler has returned.
 func (e *eventSink) keepAlive(ctx context.Context) func() {
-	done := make(chan struct{})
+	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
-		ticker := time.NewTicker(streamPing)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				if e.started() {
-					_ = e.write(": ping\n\n")
-				}
-			case <-done:
-				return
-			case <-ctx.Done():
-				return
-			}
-		}
+		defer close(stopped)
+		e.ping(ctx, done)
 	}()
-	return func() { close(done) }
+	return func() { close(done); <-stopped }
+}
+
+func (e *eventSink) ping(ctx context.Context, done <-chan struct{}) {
+	ticker := time.NewTicker(streamPing)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			e.pingIfStarted()
+		}
+	}
+}
+
+func (e *eventSink) pingIfStarted() {
+	if e.started() {
+		_ = e.write(": ping\n\n") // a client that went away ends the stream through ctx
+	}
 }
 
 func notesOf(n []string) []string {

@@ -40,7 +40,7 @@ type ConversationPage struct {
 // Conversations lists the person's own conversations, newest first, and the cursor of the next page.
 func (s *Service) Conversations(ctx context.Context, who Actor, page ConversationPage) ([]ConversationSummary, uuid.UUID, error) {
 	var out []ConversationSummary
-	err := s.DB.InTenantTx(ctx, who.TenantID, func(tx pgx.Tx) error {
+	err := s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
 		var listErr error
 		out, listErr = listSummaries(ctx, searchdb.New(tx), ownList{who: who, page: page})
 		return listErr
@@ -133,7 +133,7 @@ func (s *Service) Thread(ctx context.Context, who Actor, id uuid.UUID) (Conversa
 		return Conversation{}, nil, err
 	}
 	var answers []Answer
-	err = s.DB.InTenantTx(ctx, who.TenantID, func(tx pgx.Tx) error {
+	err = s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
 		var readErr error
 		answers, readErr = readAnswers(ctx, searchdb.New(tx), id)
 		return readErr

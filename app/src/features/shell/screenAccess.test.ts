@@ -26,8 +26,8 @@ describe("which screens a role can open", () => {
     expect(canOpenScreen(["auditor"], "/settings")).toBe(false);
   });
 
-  it("an administrator opens every screen", () => {
-    expect(opens(["admin"], [...OPEN_TO_ALL, ...RESTRICTED])).toEqual([...OPEN_TO_ALL, ...RESTRICTED]);
+  it("an administrator opens every screen but the audit log, which only auditors read", () => {
+    expect(opens(["admin"], [...OPEN_TO_ALL, ...RESTRICTED])).toEqual([...OPEN_TO_ALL, ...RESTRICTED.filter((s) => s !== "/audit")]);
   });
 
   it("while the person is still loading only the screens open to all are offered", () => {

@@ -2,7 +2,7 @@
 // TanStack Query hooks over AtlasApi, one block per bounded context. Screens only call these.
 // Reads are stale-while-revalidate (cached data shows at once, refetches quietly); writes are optimistic,
 // carry an idempotency key (retries reuse it), and confirm with a toast that can undo.
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { canOpenScreen, hasAnyRole } from "@/features/shell/screenAccess";
@@ -87,7 +87,8 @@ export function useUpdateRoles() {
     mutationFn: ({ id, roles, key }: { id: string; roles: Role[]; key: string }) => api.updateRoles(id, roles, key),
     onMutate: ({ id, roles }) => patchList<Person>(qc, ["people"], { id, patch: { roles } }),
     onError: (_e, _v, rollback) => rollback?.(),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["people"] }),
+    // `me` too: whoever changes their own roles must lose or gain the screens at once.
+    onSettled: () => ["people", "me"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })),
   });
 }
 
@@ -101,16 +102,20 @@ export function useUpdatePlacement() {
   });
 }
 
+/** Calls that must not repeat by themselves: they answer with secrets shown once, or count against a lockout. */
+const SHOWN_ONCE = { retry: false } as const;
+
 export function useCreateUser() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: api.createUser,
+    ...SHOWN_ONCE,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["people"] }),
   });
 }
 
-export const useResetPassword = () => useMutation({ mutationFn: (id: string) => api.resetPassword(id) });
-export const useResetSecondFactor = () => useMutation({ mutationFn: (id: string) => api.resetSecondFactor(id) });
+export const useResetPassword = () => useMutation({ mutationFn: (id: string) => api.resetPassword(id), ...SHOWN_ONCE });
+export const useResetSecondFactor = () => useMutation({ mutationFn: (id: string) => api.resetSecondFactor(id), ...SHOWN_ONCE });
 
 export function useDeleteUser() {
   const qc = useQueryClient();
@@ -119,7 +124,7 @@ export function useDeleteUser() {
     onSettled: () => qc.invalidateQueries({ queryKey: ["people"] }),
   });
 }
-export const useChangePassword = () => useMutation({ mutationFn: (input: PasswordChange) => api.changePassword(input, newKey()) });
+export const useChangePassword = () => useMutation({ mutationFn: (input: PasswordChange) => api.changePassword(input, newKey()), ...SHOWN_ONCE });
 export const useDeleteMe = () => useMutation({ mutationFn: (key: string) => api.deleteMe(key) });
 
 /* dashboard */
@@ -206,6 +211,13 @@ export function useDocument(id: string) {
     queryFn: () => api.document(id),
     // Arriving from a list that already holds this document renders at once (and lets the band morph).
     initialData: () => qc.getQueryData<Document[]>(["documents", {}])?.find((d) => d.id === id),
+  });
+}
+/** The documents with these ids; one the person may not read, or that is gone, is simply absent. */
+export function useDocumentsById(ids: readonly string[]) {
+  return useQueries({
+    queries: ids.map((id) => ({ queryKey: ["document", id], queryFn: () => api.document(id) })),
+    combine: (results) => new Map(results.flatMap((r) => (r.data ? [[r.data.id, r.data] as const] : []))),
   });
 }
 export const useCatalog = () => useQuery({ queryKey: ["catalog"], queryFn: api.catalog, staleTime: Infinity });
