@@ -13,6 +13,7 @@ import (
 
 	"github.com/morse/atlas/server/internal/access/accessdb"
 	"github.com/morse/atlas/server/internal/audit"
+	"github.com/morse/atlas/server/internal/platform/db"
 	"github.com/morse/atlas/server/internal/platform/errs"
 )
 
@@ -51,13 +52,9 @@ func (s *Service) CreateUser(ctx context.Context, by By, in NewUser) (Credential
 	if err := validateNewUser(in); err != nil {
 		return Credentials{}, err
 	}
-	var out Credentials
-	err := s.DB.InTenantTx(ctx, by.TenantID, func(tx pgx.Tx) error {
-		var createErr error
-		out, createErr = s.insertUser(ctx, tx, adding{by: by, in: in})
-		return createErr
+	return db.Load(ctx, s.DB.Tenant(by.TenantID), func(tx pgx.Tx) (Credentials, error) {
+		return s.insertUser(ctx, tx, adding{by: by, in: in})
 	})
-	return out, err
 }
 
 func validateNewUser(in NewUser) error {

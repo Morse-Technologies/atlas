@@ -90,16 +90,25 @@ func (m *Module) readBlocks(ctx context.Context, v version) (string, []Block, er
 func toBlocks(rows []documentsdb.ListBlocksRow) ([]Block, error) {
 	blocks := make([]Block, len(rows))
 	for i, r := range rows {
-		blocks[i] = Block{Kind: r.Kind, Page: int(r.Page), Text: r.Text}
-		if len(r.Bbox) > 0 {
-			var box Rect
-			if err := json.Unmarshal(r.Bbox, &box); err != nil {
-				return nil, fmt.Errorf("block %d box: %w", r.Ord, err)
-			}
-			blocks[i].Box = &box
+		box, err := boxOf(r.Bbox)
+		if err != nil {
+			return nil, fmt.Errorf("block %d box: %w", r.Ord, err)
 		}
+		blocks[i] = Block{Kind: r.Kind, Page: int(r.Page), Text: r.Text, Box: box}
 	}
 	return blocks, nil
+}
+
+// boxOf reads a stored bounding box; a block without one has none.
+func boxOf(stored []byte) (*Rect, error) {
+	if len(stored) == 0 {
+		return nil, nil
+	}
+	var box Rect
+	if err := json.Unmarshal(stored, &box); err != nil {
+		return nil, err
+	}
+	return &box, nil
 }
 
 func (m *Module) countTokens(ctx context.Context, blocks []Block) ([]int, error) {

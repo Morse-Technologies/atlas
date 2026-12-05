@@ -1,262 +1,77 @@
 "use client";
-import { Chip } from "ravennight/src/components/atoms/Chip";
-import Link from "next/link";
-import { useMod } from "@/lib/platform";
-import { useRouter, useSearchParams } from "next/navigation";
-import { History, SquarePen } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { newKey, useAskStream, useConversation, useConversations, useDocumentsById, useFeedback, usePeopleNames } from "@/features/hooks";
+import { useState, type ComponentProps } from "react";
+import { useConversation, useDocumentsById, usePeopleMap } from "@/features/hooks";
 import { joinAnswers, namedDocumentIds } from "@/lib/answers";
-import type { Answer, PersonName } from "@/lib/api/types";
-import { cn } from "@/lib/cn";
-import { demo } from "@/lib/demo";
-import { Button, Kbd, Mark, Skeleton, Tooltip, buttonStyles } from "@/ui/atoms";
-import { EmptyState, ErrorState, Modal } from "@/ui/cells";
-import { AskComposer, AssistantMessage, HistoryList, UserMessage } from "@/ui/organisms/Assistant";
+import type { Answer, Citation } from "@/lib/api/types";
+import { AskComposer } from "@/ui/organisms/Assistant";
+import { ChatHeader, EmptyChat } from "./ChatFrame";
+import { HistoryAside, HistorySheet } from "./ChatHistory";
+import { ChatTurns } from "./ChatTurns";
+import { useAskSession, useNewChatShortcut } from "./useAskSession";
 
-const HISTORY_SKELETON_ROWS = 5;
+const FIRST_QUESTION = "Ask about a procedure, a policy or a norm";
+const FOLLOW_UP = "Ask a follow-up, for example “and for the other site?”";
 
-function useLookups(documentIds: readonly string[]) {
-  const docs = useDocumentsById(documentIds);
-  const { data: people } = usePeopleNames();
-  return {
-    docs,
-    people: useMemo(() => new Map<string, PersonName>((people ?? []).map((p) => [p.id, p])), [people]),
-  };
+type Streaming = { question: string } | null;
+
+/** The stored title, else the first question asked, else the one arriving. */
+const titleOf = (stored: string | undefined, turns: Answer[], streaming: Streaming) => stored ?? turns[0]?.question ?? streaming?.question ?? "New chat";
+
+/** The documents and people the answers name. */
+function useLookups(turns: Answer[], arriving: Citation[] = []) {
+  return { docs: useDocumentsById(namedDocumentIds(turns, arriving)), people: usePeopleMap() };
 }
 
-type Lookups = ReturnType<typeof useLookups>;
-
-/** One chat: the answers asked in this visit, the live stream, and the question from `?q=` asked once. */
-function useAskSession(conversationId: string | undefined) {
-  const initialQ = useSearchParams().get("q") ?? "";
-  const { state, ask, reset } = useAskStream();
-  const [localAnswers, setLocalAnswers] = useState<Answer[]>([]);
-  const [convId, setConvId] = useState(conversationId);
-  const asked = useRef("");
-
-  const submit = async (question: string) => {
-    const answer = await ask(question, { conversationId: convId });
-    if (!answer) return;
-    setLocalAnswers((a) => [...a, answer]);
-    reset();
-    if (convId) return;
-    setConvId(answer.conversationId);
-    window.history.replaceState(null, "", `/ask/${answer.conversationId}`);
-  };
-
-  useEffect(() => {
-    if (initialQ && asked.current !== initialQ && !conversationId) { asked.current = initialQ; submit(initialQ); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialQ]);
-
-  return { state, reset, submit, localAnswers, convId };
+/** The chat as it stands: the stored answers, this visit's, and the one arriving. */
+function useChat(conversationId: string | undefined) {
+  const conv = useConversation(conversationId ?? "");
+  const session = useAskSession(conversationId);
+  const turns = joinAnswers(conv.data?.answers ?? [], session.localAnswers);
+  const streaming = session.state.status === "streaming" ? session.state : null;
+  const lookups = useLookups(turns, streaming?.citations);
+  const quiet = !streaming && session.state.status !== "error";
+  const empty = !conversationId && !turns.length && quiet;
+  return { conv, session, turns, busy: !!streaming, lookups, empty, title: titleOf(conv.data?.conversation.title, turns, streaming) };
 }
 
-/** ⌘⇧O starts a new chat. */
-function useNewChatShortcut() {
-  const router = useRouter();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); router.push("/ask"); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
-}
-
-/** Optimistic thumbs up/down that rolls back if the server refuses it. */
-function useVotes() {
-  const feedback = useFeedback();
-  const [votes, setVotes] = useState<Record<string, "up" | "down">>({});
-  const vote = (answerId: string, value: "up" | "down") => {
-    const before = votes[answerId];
-    setVotes((m) => ({ ...m, [answerId]: value }));
-    feedback.mutate({ id: answerId, value, key: newKey() }, { onError: () => setVotes((m) => ({ ...m, [answerId]: before })) });
-  };
-  return { votes, vote };
+/** The question being written; sending it clears the field. */
+function useComposer({ session, busy }: ReturnType<typeof useChat>) {
+  const [draft, setDraft] = useState("");
+  const send = (question: string) => { setDraft(""); return session.submit(question); };
+  const props: ComponentProps<typeof AskComposer> = { value: draft, onChange: setDraft, onSubmit: () => send(draft), onStop: session.reset, busy };
+  return { send, props };
 }
 
 /** The Assistant: history on the left, the chat in the middle, a floating composer at the foot. */
 export function AskScreen({ conversationId }: { conversationId?: string }) {
-  const conv = useConversation(conversationId ?? "");
-  const [draft, setDraft] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
-  const session = useAskSession(conversationId);
+  const chat = useChat(conversationId);
+  const composer = useComposer(chat);
   useNewChatShortcut();
-
-  const turns = joinAnswers(conv.data?.answers ?? [], session.localAnswers);
-  const streaming = session.state.status === "streaming" ? session.state : null;
-  const lookups = useLookups(namedDocumentIds(turns, streaming?.citations ?? []));
-  const empty = !conversationId && turns.length === 0 && !streaming && session.state.status !== "error";
-  const title = conv.data?.conversation.title ?? turns[0]?.question ?? (streaming ? streaming.question : "New chat");
-  const send = (q: string) => { setDraft(""); return session.submit(q); };
-  const composer = (large?: boolean) => (
-    <AskComposer value={draft} onChange={setDraft} onSubmit={() => send(draft)} onStop={session.reset} busy={!!streaming}
-      autoFocus={large}
-      placeholder={large ? "Ask about a procedure, a policy or a norm" : "Ask a follow-up, for example “and for the other site?”"} />
-  );
-
   return (
     <div className="flex min-h-0 flex-1 md:h-[calc((100dvh-66px)/var(--content-zoom))]">
-      <HistoryAside activeId={session.convId} />
+      <HistoryAside activeId={chat.session.convId} />
       <section aria-label="Chat" className="flex min-w-0 flex-1 flex-col">
-        <ChatHeader title={empty ? null : title} onOpenHistory={() => setHistoryOpen(true)} />
-        {empty ? <EmptyChat composer={composer(true)} onPick={send} /> : (
-          <>
-            <ChatTurns conv={conv} turns={turns} session={session} lookups={lookups} onAgain={send} showLoading={!!conversationId} />
-            <div className={cn("sticky bottom-14 z-[41] mx-auto w-full max-w-[760px] px-4 pt-2 pb-4 md:relative md:bottom-0 md:pb-5")}>
-              {composer()}
-              <p className="mt-2 text-center text-small text-muted">Answers are written by AI from indexed documents only. Check the cited page before acting on them.</p>
-            </div>
-          </>
-        )}
+        <ChatHeader title={chat.empty ? null : chat.title} onOpenHistory={() => setHistoryOpen(true)} />
+        {chat.empty
+          ? <EmptyChat composer={<AskComposer {...composer.props} autoFocus placeholder={FIRST_QUESTION} />} onPick={composer.send} />
+          : <Conversation chat={chat} composer={composer} showLoading={!!conversationId} />}
       </section>
-      <Modal open={historyOpen} onOpenChange={setHistoryOpen} title="Chats">
-        <div className="p-3">
-          <Link href="/ask" onClick={() => setHistoryOpen(false)} className="flex h-10 items-center gap-2 rounded-full border border-control px-3.5 text-body">
-            <SquarePen className="size-4" />New chat
-          </Link>
-        </div>
-        <div className="px-1.5 pb-6"><ChatHistory activeId={session.convId} onPick={() => setHistoryOpen(false)} /></div>
-      </Modal>
+      <HistorySheet open={historyOpen} onOpenChange={setHistoryOpen} activeId={chat.session.convId} />
     </div>
   );
 }
 
-function ChatHistory({ activeId, onPick }: { activeId?: string; onPick?: () => void }) {
-  const conversations = useConversations();
-  if (conversations.isPending) {
-    return <div className="flex flex-col gap-2 px-2.5">{Array.from({ length: HISTORY_SKELETON_ROWS }, (_, i) => <Skeleton key={i} className="h-5 w-full" />)}</div>;
-  }
-  if (conversations.isError) return <ErrorState what="your chats" onRetry={() => conversations.refetch()} />;
-  if (!conversations.data.length) return <EmptyState>No chats yet. Ask a question to start one.</EmptyState>;
-  return <HistoryList items={conversations.data} activeId={activeId} onPick={onPick} />;
-}
+type ConversationProps = { chat: ReturnType<typeof useChat>; composer: ReturnType<typeof useComposer>; showLoading: boolean };
 
-function HistoryAside({ activeId }: { activeId?: string }) {
-  const mod = useMod();
+function Conversation({ chat: { conv, turns, session, lookups }, composer, showLoading }: ConversationProps) {
   return (
-    <aside aria-label="Chat history" className="hidden w-64 flex-none flex-col border-r border-border bg-ground md:flex">
-      <div className="px-5 pt-5 pb-3">
-        <Link href="/ask" className="group flex h-10 items-center justify-between gap-2 rounded-full border border-control px-3.5 text-body transition-colors duration-[var(--dur-1)] hover:bg-active/50">
-          <span className="inline-flex items-center gap-2"><SquarePen className="size-4" />New chat</span>
-          <span aria-hidden className="invisible flex gap-0.5 group-hover:visible group-focus-visible:visible"><Kbd>{mod}</Kbd><Kbd>⇧</Kbd><Kbd>O</Kbd></span>
-        </Link>
+    <>
+      <ChatTurns conv={conv} turns={turns} session={session} lookups={lookups} onAgain={composer.send} showLoading={showLoading} />
+      <div className="sticky bottom-14 z-[41] mx-auto w-full max-w-[760px] px-4 pt-2 pb-4 md:relative md:bottom-0 md:pb-5">
+        <AskComposer {...composer.props} placeholder={FOLLOW_UP} />
+        <p className="mt-2 text-center text-small text-muted">Answers are written by AI from indexed documents only. Check the cited page before acting on them.</p>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"><ChatHistory activeId={activeId} /></div>
-    </aside>
-  );
-}
-
-function ChatHeader({ title, onOpenHistory }: { title: string | null; onOpenHistory: () => void }) {
-  const mod = useMod();
-  return (
-    <header className="flex h-12 flex-none items-center gap-2 px-3 md:px-5">
-      <Tooltip label="History">
-        <Button variant="ghost" size="icon" onClick={onOpenHistory} aria-label="Open chat history" className="md:hidden">
-          <History />
-        </Button>
-      </Tooltip>
-      {title && <h1 className="min-w-0 flex-1 truncate text-body font-medium">{title}</h1>}
-      {/* The wrapper hides with its button: a tooltip left behind on desktop widens the page. */}
-      <div className="ml-auto md:hidden">
-        <Tooltip label={`New chat (${mod} Shift O)`}>
-          <Link href="/ask" aria-label="New chat" className="hit-slop grid size-10 place-items-center rounded-full text-muted hover:bg-raised hover:text-text md:hidden">
-            <SquarePen className="size-4" />
-          </Link>
-        </Tooltip>
-      </div>
-    </header>
-  );
-}
-
-function EmptyChat({ composer, onPick }: { composer: ReactNode; onPick: (q: string) => void }) {
-  const suggestions = demo?.suggestions ?? [];
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center px-4 pb-16">
-      <div className="w-full max-w-[720px] animate-enter">
-        <div className="flex flex-col items-center text-center">
-          <span className="grid size-14 place-items-center rounded-full bg-raised"><Mark className="size-8" /></span>
-          <h1 className="mt-5 text-title font-medium tracking-[-0.01em]">Ask Atlas</h1>
-          <p className="mt-1.5 text-body text-muted">Answers come only from your organization&apos;s documents, and every claim points to its page.</p>
-        </div>
-        <div className="mt-8">{composer}</div>
-        {suggestions.length > 0 && <ul className="mt-4 flex flex-wrap justify-center gap-2 animate-enter" aria-label="Try asking">
-          {suggestions.map((s) => (
-            <li key={s}>
-              <Chip size="sm" className="rn-round h-auto min-h-9 py-1 whitespace-normal" onClick={() => onPick(s)}>{s}</Chip>
-            </li>
-          ))}
-        </ul>}
-      </div>
-    </div>
-  );
-}
-
-function MissingConversation({ onRetry }: { onRetry: () => void }) {
-  return (
-    <div className="mx-auto mt-16 max-w-md text-center">
-      <h2 className="text-section font-medium">This conversation doesn&apos;t exist</h2>
-      <p className="mt-1 text-body text-muted">It may have been deleted, or the link is wrong.</p>
-      <div className="mt-4 flex justify-center gap-2">
-        <Link href="/ask" className={buttonStyles({ variant: "primary" })}><SquarePen />New chat</Link>
-        <Button variant="ghost" onClick={onRetry}>Try again</Button>
-      </div>
-    </div>
-  );
-}
-
-function ChatTurns({ conv, turns, session, lookups, onAgain, showLoading }: {
-  conv: ReturnType<typeof useConversation>; turns: Answer[]; session: ReturnType<typeof useAskSession>;
-  lookups: Lookups; onAgain: (q: string) => void; showLoading: boolean;
-}) {
-  const { state } = session;
-  const streaming = state.status === "streaming" ? state : null;
-  const [active, setActive] = useState<number | null>(null);
-  const { votes, vote } = useVotes();
-  const scroller = useRef<HTMLDivElement>(null);
-
-  // Keep the newest message in view while it streams.
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && streaming) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [streaming]);
-
-  return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 pt-6 pb-10">
-        {showLoading && conv.isPending && (
-          <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading conversation">
-            <Skeleton className="ml-auto h-11 w-[60%] rounded-[22px]" />
-            <Skeleton className="h-4 w-[90%]" /><Skeleton className="h-4 w-[70%]" />
-          </div>
-        )}
-        {conv.isError && <MissingConversation onRetry={() => conv.refetch()} />}
-        {turns.map((a, i) => {
-          const last = i === turns.length - 1 && !streaming;
-          return (
-            <div key={a.id} className="flex flex-col gap-5">
-              <UserMessage text={a.question} />
-              <AssistantMessage
-                answer={votes[a.id] ? { ...a, feedback: votes[a.id] } : a}
-                citations={a.citations} notes={a.notes} {...lookups}
-                active={last ? active : null} onHover={setActive} conversationId={a.conversationId}
-                onFeedback={(v) => vote(a.id, v)}
-                onRetry={last ? () => onAgain(a.question) : undefined}
-              />
-            </div>
-          );
-        })}
-        {streaming && (
-          <div className="flex flex-col gap-5">
-            <UserMessage text={streaming.question} />
-            <AssistantMessage streamText={streaming.text} citations={streaming.citations} notes={streaming.notes}
-              {...lookups} active={active} onHover={setActive} />
-          </div>
-        )}
-        {state.status === "error" && <ErrorState what="an answer from the local model" onRetry={() => onAgain(state.question)} />}
-      </div>
-    </div>
+    </>
   );
 }

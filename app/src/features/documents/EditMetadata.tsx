@@ -68,6 +68,16 @@ function Responsible({ form, edit }: GroupProps) {
   );
 }
 
+function SaveBar({ disabled, saving }: { disabled: boolean; saving: boolean }) {
+  return (
+    <div className="sticky bottom-0 z-20 flex justify-end border-t border-rule bg-surface px-6 py-4">
+      <Button type="submit" variant="primary" disabled={disabled}>
+        {saving && <Spinner className="text-on-primary" />}Save details
+      </Button>
+    </div>
+  );
+}
+
 function MetadataForm({ doc, onSaved }: { doc: Document; onSaved: () => void }) {
   const correct = useCorrectMetadata();
   const [form, setForm] = useState(() => formOf(doc));
@@ -84,11 +94,7 @@ function MetadataForm({ doc, onSaved }: { doc: Document; onSaved: () => void }) 
         <State form={form} edit={edit} />
         <Responsible form={form} edit={edit} />
       </div>
-      <div className="sticky bottom-0 z-20 flex justify-end border-t border-rule bg-surface px-6 py-4">
-        <Button type="submit" variant="primary" disabled={!Object.keys(patch).length || correct.isPending}>
-          {correct.isPending && <Spinner className="text-on-primary" />}Save details
-        </Button>
-      </div>
+      <SaveBar disabled={!Object.keys(patch).length || correct.isPending} saving={correct.isPending} />
     </form>
   );
 }

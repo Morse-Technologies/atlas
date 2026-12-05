@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { DocumentScreen } from "@/features/documents/DocumentsScreens";
+import { DocumentScreen } from "@/features/documents/DocumentScreen";
 
 export const metadata = { title: "Document" };
 

@@ -93,18 +93,26 @@ func (s *Service) writeRange(ctx context.Context, req ExportRequest, out rowWrit
 			if err != nil {
 				return fmt.Errorf("audit: export: %w", err)
 			}
-			for _, r := range page {
-				if err := out.write(fromRow(r)); err != nil {
-					return err
-				}
-				after, rows = r.ID, rows+1
+			if err := writePage(out, page); err != nil {
+				return err
 			}
+			rows += len(page)
 			if len(page) < exportBatch {
 				return out.flush()
 			}
+			after = page[len(page)-1].ID
 		}
 	})
 	return rows, err
+}
+
+func writePage(out rowWriter, page []auditdb.AuditEvent) error {
+	for _, r := range page {
+		if err := out.write(fromRow(r)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func betweenParams(r Range, after int64) auditdb.ListEventsBetweenParams {

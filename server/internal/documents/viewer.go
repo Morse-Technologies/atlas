@@ -66,13 +66,10 @@ func (l *Library) OpenOriginal(ctx context.Context, who Actor, req FileRequest) 
 }
 
 func (l *Library) versionForViewer(ctx context.Context, who Actor, req FileRequest) (documentsdb.GetVersionForViewerRow, error) {
-	var row documentsdb.GetVersionForViewerRow
-	err := l.DB.InScopeTx(ctx, db.Scope{Tenant: who.TenantID, User: who.UserID}, func(tx pgx.Tx) error {
-		var getErr error
-		row, getErr = documentsdb.New(tx).GetVersionForViewer(ctx, documentsdb.GetVersionForViewerParams{ID: req.VersionID, DocumentID: req.DocumentID})
-		return db.NotFoundIfNoRows(getErr, "version")
+	return db.Load(ctx, l.DB.Scoped(db.Scope{Tenant: who.TenantID, User: who.UserID}), func(tx pgx.Tx) (documentsdb.GetVersionForViewerRow, error) {
+		row, err := documentsdb.New(tx).GetVersionForViewer(ctx, documentsdb.GetVersionForViewerParams{ID: req.VersionID, DocumentID: req.DocumentID})
+		return row, db.NotFoundIfNoRows(err, "version")
 	})
-	return row, err
 }
 
 func (l *Library) viewerPath(tenant uuid.UUID, row documentsdb.GetVersionForViewerRow) (string, error) {

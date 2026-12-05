@@ -1,4 +1,4 @@
-import { SetupScreen } from "@/features/access/AccessScreens";
+import { SetupScreen } from "@/features/access/SetupScreen";
 
 export const metadata = { title: "Set up" };
 

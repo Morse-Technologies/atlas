@@ -205,21 +205,22 @@ func (s *Service) secondFactorPassed(ctx context.Context, a attempt) (bool, erro
 	if err != nil {
 		return false, fmt.Errorf("bump attempts: %w", err)
 	}
-	accepted, err := s.acceptCode(ctx, a, attempts <= maxChallengeAttempts)
+	accepted, err := s.acceptCode(ctx, a, attempts)
 	if err != nil || accepted {
 		return accepted, err
 	}
 	return false, s.recordFailure(ctx, a.tx, user.ID)
 }
 
-// acceptCode is true when the code is right and its time step was not used before; it then keeps the step.
-func (s *Service) acceptCode(ctx context.Context, a attempt, withinAttempts bool) (bool, error) {
+// acceptCode is true when the code is right, within the challenge's attempts, and its time step was not used
+// before; it then keeps the step.
+func (s *Service) acceptCode(ctx context.Context, a attempt, attempts int32) (bool, error) {
 	secret, err := s.Box.Open(a.user.TotpSecretEnc)
 	if err != nil {
 		return false, err
 	}
 	step, matches := MatchTOTP(secret, a.code, s.Now())
-	if !withinAttempts || !matches {
+	if attempts > maxChallengeAttempts || !matches {
 		return false, nil
 	}
 	taken, err := accessdb.New(a.tx).SetTOTPStep(ctx, accessdb.SetTOTPStepParams{ID: a.user.ID, Step: step})

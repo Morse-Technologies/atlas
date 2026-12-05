@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/morse/atlas/server/internal/audit"
+	"github.com/morse/atlas/server/internal/platform/db"
 	"github.com/morse/atlas/server/internal/platform/errs"
 	"github.com/morse/atlas/server/internal/search/searchdb"
 )
@@ -39,11 +40,8 @@ type ConversationPage struct {
 
 // Conversations lists the person's own conversations, newest first, and the cursor of the next page.
 func (s *Service) Conversations(ctx context.Context, who Actor, page ConversationPage) ([]ConversationSummary, uuid.UUID, error) {
-	var out []ConversationSummary
-	err := s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
-		var listErr error
-		out, listErr = listSummaries(ctx, searchdb.New(tx), ownList{who: who, page: page})
-		return listErr
+	out, err := db.Load(ctx, s.DB.Scoped(who.scope()), func(tx pgx.Tx) ([]ConversationSummary, error) {
+		return listSummaries(ctx, searchdb.New(tx), ownList{who: who, page: page})
 	})
 	if err != nil || int32(len(out)) <= page.Size {
 		return out, uuid.Nil, err
@@ -132,11 +130,8 @@ func (s *Service) Thread(ctx context.Context, who Actor, id uuid.UUID) (Conversa
 	if err != nil {
 		return Conversation{}, nil, err
 	}
-	var answers []Answer
-	err = s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
-		var readErr error
-		answers, readErr = readAnswers(ctx, searchdb.New(tx), id)
-		return readErr
+	answers, err := db.Load(ctx, s.DB.Scoped(who.scope()), func(tx pgx.Tx) ([]Answer, error) {
+		return readAnswers(ctx, searchdb.New(tx), id)
 	})
 	ids := make([]uuid.UUID, len(answers))
 	for i, a := range answers {

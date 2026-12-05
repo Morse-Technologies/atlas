@@ -1,16 +1,14 @@
 import type { License, ProFeature } from "@/lib/api";
-import { fmtDate } from "@/lib/format";
+import { MS_PER_DAY, fmtDate } from "@/lib/format";
 
 export type GateReason = "enabled" | "core" | "expired" | "not_included";
-
-const DAY_MS = 86_400_000;
 
 /** Why a Pro feature is closed for this license: no Pro license, an expired one, or one that leaves the feature out. */
 export function gateReason(license: License, feature: ProFeature, now: Date): GateReason {
   if (license.features.includes(feature)) return "enabled";
   if (license.plan === "core") return "core";
   // The server keeps a license valid through the whole day it names.
-  const expired = now.getTime() > Date.parse(license.validUntil) + DAY_MS;
+  const expired = now.getTime() > Date.parse(license.validUntil) + MS_PER_DAY;
   return expired ? "expired" : "not_included";
 }
 

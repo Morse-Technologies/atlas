@@ -86,6 +86,18 @@ export function OrgChart({ people, onEdit }: { people: Person[]; onEdit: Edit })
 
 /* By department: one card per department, highest rank first ---------------------------------------- */
 
+function DepartmentMember({ person, onEdit }: { person: Person; onEdit: Edit }) {
+  return (
+    <button type="button" onClick={() => onEdit(person)} aria-label={`Edit roles for ${person.name}`} className={cn("flex w-full cursor-pointer items-center gap-3 rounded-control px-2 row-pad text-left hover:bg-raised", !person.isActive && "text-muted")}>
+      <Avatar name={person.name} size={32} className={cn(!person.isActive && "grayscale")} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body font-medium">{person.name}</span>
+        <span className="block truncate text-small text-muted">{roleSummary(person)}</span>
+      </span>
+    </button>
+  );
+}
+
 export function DepartmentBoard({ people, onEdit }: { people: Person[]; onEdit: Edit }) {
   if (!people.length) return <EmptyState>{NOBODY}</EmptyState>;
   return (
@@ -94,17 +106,7 @@ export function DepartmentBoard({ people, onEdit }: { people: Person[]; onEdit: 
         <section key={d.name} aria-label={d.name} className="rn-surface-container flex min-w-0 flex-col gap-3 rounded-2xl border border-border p-5">
           <h2 className="flex items-baseline justify-between gap-3 text-section font-semibold">{d.name}<span className="text-small font-normal text-muted num">{d.people.length}</span></h2>
           <ul className="flex flex-col divide-y divide-rule">
-            {d.people.map((p) => (
-              <li key={p.id}>
-                <button type="button" onClick={() => onEdit(p)} aria-label={`Edit roles for ${p.name}`} className={cn("flex w-full cursor-pointer items-center gap-3 rounded-control px-2 row-pad text-left hover:bg-raised", !p.isActive && "text-muted")}>
-                  <Avatar name={p.name} size={32} className={cn(!p.isActive && "grayscale")} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium">{p.name}</span>
-                    <span className="block truncate text-small text-muted">{roleSummary(p)}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
+            {d.people.map((p) => <li key={p.id}><DepartmentMember person={p} onEdit={onEdit} /></li>)}
           </ul>
         </section>
       ))}

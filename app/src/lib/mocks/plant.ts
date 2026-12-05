@@ -126,7 +126,7 @@ export const documents: Document[] = seeds.map((s, i) => {
     entities: entitiesOf(s), attributes: attributesOf(s), ownerId: s.ownerId ?? null,
     approvedAt: s.approvedAt ?? null, reviewDueAt: s.reviewDueAt ?? null, sourceId: s.sourceId, sourceKind: "folder",
     path: s.path, language: s.language ?? "es", currentVersionId: versions[versions.length - 1].id,
-    versions, provenance: provenanceFor(s), summary: s.summary, sample: s.sample,
+    versions, provenance: provenanceFor(s), summary: s.summary, previewUrl: s.sample,
   };
 });
 

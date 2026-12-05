@@ -56,13 +56,9 @@ func NewStore(d *db.DB) *Store { return &Store{DB: d, Now: time.Now} }
 // Begin claims the key. It returns an Outcome to replay when this request already finished, and nil when the
 // caller must run the request and then call Finish (or Release if it failed).
 func (s *Store) Begin(ctx context.Context, r Request) (*Outcome, error) {
-	var replay *Outcome
-	err := s.DB.InTenantTx(ctx, r.Tenant, func(tx pgx.Tx) error {
-		var claimErr error
-		replay, claimErr = s.claim(ctx, tx, r)
-		return claimErr
+	return db.Load(ctx, s.DB.Tenant(r.Tenant), func(tx pgx.Tx) (*Outcome, error) {
+		return s.claim(ctx, tx, r)
 	})
-	return replay, err
 }
 
 func (s *Store) claim(ctx context.Context, tx pgx.Tx, r Request) (*Outcome, error) {

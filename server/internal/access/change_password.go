@@ -8,6 +8,7 @@ import (
 
 	"github.com/morse/atlas/server/internal/access/accessdb"
 	"github.com/morse/atlas/server/internal/audit"
+	"github.com/morse/atlas/server/internal/platform/db"
 	"github.com/morse/atlas/server/internal/platform/errs"
 )
 
@@ -27,11 +28,8 @@ func (s *Service) ChangePassword(ctx context.Context, p Principal, in PasswordCh
 	if len(in.New) < minPasswordLen {
 		return fmt.Errorf("password needs at least %d characters: %w", minPasswordLen, errs.ErrInvalid)
 	}
-	right := false
-	err := s.DB.InTenantTx(ctx, p.TenantID, func(tx pgx.Tx) error {
-		var txErr error
-		right, txErr = s.replacePassword(ctx, tx, passwordChanging{who: p, in: in})
-		return txErr
+	right, err := db.Load(ctx, s.DB.Tenant(p.TenantID), func(tx pgx.Tx) (bool, error) {
+		return s.replacePassword(ctx, tx, passwordChanging{who: p, in: in})
 	})
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -170,18 +171,20 @@ func (b *mapBuilder) addDocuments(ids, frontier []uuid.UUID, facts map[uuid.UUID
 }
 
 func idsOf(frontier []uuid.UUID, edges []graphdb.ListEdgesOfRow) []uuid.UUID {
+	all := slices.Clone(frontier)
+	for _, e := range edges {
+		all = append(all, e.Src, e.Dst)
+	}
+	return firstOfEach(all)
+}
+
+// firstOfEach keeps the order and drops repeats.
+func firstOfEach(ids []uuid.UUID) []uuid.UUID {
 	seen := map[uuid.UUID]bool{}
 	var out []uuid.UUID
-	for _, id := range frontier {
+	for _, id := range ids {
 		if !seen[id] {
 			seen[id], out = true, append(out, id)
-		}
-	}
-	for _, e := range edges {
-		for _, id := range []uuid.UUID{e.Src, e.Dst} {
-			if !seen[id] {
-				seen[id], out = true, append(out, id)
-			}
 		}
 	}
 	return out

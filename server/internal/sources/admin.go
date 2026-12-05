@@ -77,13 +77,9 @@ type NewSource struct {
 
 // List returns the tenant's sources.
 func (a *Admin) List(ctx context.Context, who Actor) ([]Source, error) {
-	var out []Source
-	err := a.DB.InTenantTx(ctx, who.TenantID, func(tx pgx.Tx) error {
-		var listErr error
-		out, listErr = List(ctx, tx)
-		return listErr
+	return db.Load(ctx, a.DB.Tenant(who.TenantID), func(tx pgx.Tx) ([]Source, error) {
+		return List(ctx, tx)
 	})
-	return out, err
 }
 
 // Create registers a source and schedules its first scan.
@@ -184,11 +180,8 @@ type Scan struct {
 
 // Scans returns one page of scans, newest first, and the cursor of the next page (uuid.Nil: none).
 func (a *Admin) Scans(ctx context.Context, who Actor, page Page) ([]Scan, uuid.UUID, error) {
-	var rows []sourcesdb.ListScansPageRow
-	err := a.DB.InTenantTx(ctx, who.TenantID, func(tx pgx.Tx) error {
-		var listErr error
-		rows, listErr = sourcesdb.New(tx).ListScansPage(ctx, sourcesdb.ListScansPageParams{Before: page.before(), PageSize: page.Size + 1})
-		return listErr
+	rows, err := db.Load(ctx, a.DB.Tenant(who.TenantID), func(tx pgx.Tx) ([]sourcesdb.ListScansPageRow, error) {
+		return sourcesdb.New(tx).ListScansPage(ctx, sourcesdb.ListScansPageParams{Before: page.before(), PageSize: page.Size + 1})
 	})
 	if err != nil {
 		return nil, uuid.Nil, fmt.Errorf("list scans: %w", err)
@@ -207,11 +200,8 @@ func (a *Admin) Scans(ctx context.Context, who Actor, page Page) ([]Scan, uuid.U
 
 // Quarantine returns one page of quarantined files, newest first, and the cursor of the next page.
 func (a *Admin) Quarantine(ctx context.Context, who Actor, page Page) ([]QuarantinedFile, uuid.UUID, error) {
-	var rows []sourcesdb.ListQuarantinePageRow
-	err := a.DB.InTenantTx(ctx, who.TenantID, func(tx pgx.Tx) error {
-		var listErr error
-		rows, listErr = sourcesdb.New(tx).ListQuarantinePage(ctx, sourcesdb.ListQuarantinePageParams{Before: page.before(), PageSize: page.Size + 1})
-		return listErr
+	rows, err := db.Load(ctx, a.DB.Tenant(who.TenantID), func(tx pgx.Tx) ([]sourcesdb.ListQuarantinePageRow, error) {
+		return sourcesdb.New(tx).ListQuarantinePage(ctx, sourcesdb.ListQuarantinePageParams{Before: page.before(), PageSize: page.Size + 1})
 	})
 	if err != nil {
 		return nil, uuid.Nil, fmt.Errorf("list quarantine: %w", err)
@@ -298,11 +288,8 @@ func (a *Admin) record(ctx context.Context, tx pgx.Tx, c change) error {
 
 // QuarantineCount is how many files are waiting in quarantine.
 func (a *Admin) QuarantineCount(ctx context.Context, tenant uuid.UUID) (int, error) {
-	var n int32
-	err := a.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		var countErr error
-		n, countErr = sourcesdb.New(tx).CountQuarantine(ctx)
-		return countErr
+	n, err := db.Load(ctx, a.DB.Tenant(tenant), func(tx pgx.Tx) (int32, error) {
+		return sourcesdb.New(tx).CountQuarantine(ctx)
 	})
 	return int(n), err
 }

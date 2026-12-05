@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useLicense, useMe } from "@/features/hooks";
+import { useIsAdmin, useLicense } from "@/features/hooks";
 import { cn } from "@/lib/cn";
 import { daysUntil, fmtDate } from "@/lib/format";
 
@@ -8,9 +8,9 @@ const RENEWAL_WARN_DAYS = 30;
 
 /** Tells admins, inside the app, that the Pro license runs out soon: Atlas sends no email. */
 export function RenewalBanner() {
-  const { data: me } = useMe();
+  const isAdmin = useIsAdmin();
   const { data: license } = useLicense();
-  if (!license || license.plan !== "pro" || !me?.roles.includes("admin")) return null;
+  if (!license || license.plan !== "pro" || !isAdmin) return null;
   const days = daysUntil(license.validUntil);
   if (days > RENEWAL_WARN_DAYS) return null;
   const expired = days < 0;
