@@ -3,7 +3,7 @@ import type { Document } from "@/lib/api/types";
 import { citedFile, citedHighlight, citedView } from "./citedView";
 
 const view = (query: string) => citedView(new URLSearchParams(query));
-const doc = { sample: "now.pdf", currentVersionId: "v2", versions: [{ id: "v1", sample: "before.pdf" }, { id: "v2", sample: "now.pdf" }] } as Document;
+const doc = { previewUrl: "now.pdf", currentVersionId: "v2", versions: [{ id: "v1", previewUrl: "before.pdf" }, { id: "v2", previewUrl: "now.pdf" }] } as Document;
 
 describe("the cited view", () => {
   it("opens the first page unless the address names one", () => {

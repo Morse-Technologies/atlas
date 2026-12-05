@@ -4,6 +4,7 @@ import { reportsThrough } from "@/lib/orgTree";
 import * as plant from "@/lib/mocks/plant";
 import { demoNow as clockNow } from "@/lib/demo/clock";
 import { SESSION_COOKIE, SESSION_MAX_AGE_S } from "@/lib/auth";
+import { MS_PER_DAY } from "@/lib/format";
 import { alertChanges } from "./types";
 import type {
   Alert, Answer, AskEvent, AtlasApi, BandKind, Citation, Document, DocumentFilter, Overview, Page, Person, SettingsPatch, Source,
@@ -57,34 +58,50 @@ export function setPreviewPlan(plan: "core" | "pro") {
 }
 
 const today = plant.NOW.toISOString().slice(0, 10);
+const CHART_DAYS = 14;
+const RECENT_DAYS = 7;
+
+const daysBeforeNow = (days: number) => new Date(plant.NOW.getTime() - days * MS_PER_DAY).toISOString().slice(0, 10);
+
+function questionsPerDay(): Overview["week"] {
+  return Array.from({ length: CHART_DAYS }, (_, i) => {
+    const day = daysBeforeNow(CHART_DAYS - 1 - i);
+    const rows = plant.questionLog.filter((q) => q.at.slice(0, 10) === day);
+    return { day, questions: rows.length, notFound: rows.filter((r) => r.outcome === "not_found").length };
+  });
+}
+
+const askedLately = (topic: string) =>
+  plant.questionLog.filter((q) => q.topic === topic && plant.NOW.getTime() - new Date(q.at).getTime() < RECENT_DAYS * MS_PER_DAY).length;
+
+function findingFrom(open: Alert[]) {
+  const top = open.find((a) => a.severity === "high");
+  if (!top) return "No high-severity alerts are open.";
+  return `${top.title}. Technicians asked about it ${askedLately("Coolant concentration")} times this week.`;
+}
+
+/** Same definition as the Documents screen: every indexed document, whatever its status. */
+function indexedDocuments(): Overview["documents"] {
+  const byBand: Record<BandKind, number> = { procedure: 0, manual: 0, norm: 0, erp: 0 };
+  plant.documents.forEach((d) => byBand[d.band]++);
+  return { indexed: plant.documents.length, byBand, processing: 0, retrying: 0, quarantined: db.quarantine.length };
+}
+
+function questionsToday() {
+  const todays = plant.questionLog.filter((q) => q.at.slice(0, 10) === today);
+  const answered = todays.filter((q) => q.outcome === "answered").length;
+  return { questions: todays.length, answered, notFound: todays.length - answered, medianLatencyMs: 4100 };
+}
 
 function overview(): Overview {
-  const log = plant.questionLog;
-  const todays = log.filter((q) => q.at.slice(0, 10) === today);
-  const answered = todays.filter((q) => q.outcome === "answered").length;
-  const days: Overview["week"] = [];
-  for (let d = 13; d >= 0; d--) {
-    const day = new Date(plant.NOW.getTime() - d * 86_400_000).toISOString().slice(0, 10);
-    const rows = log.filter((q) => q.at.slice(0, 10) === day);
-    days.push({ day, questions: rows.length, notFound: rows.filter((r) => r.outcome === "not_found").length });
-  }
-  const last7 = log.filter((q) => plant.NOW.getTime() - new Date(q.at).getTime() < 7 * 86_400_000);
-  const counts = new Map<string, number>();
-  last7.forEach((q) => counts.set(q.topic, (counts.get(q.topic) ?? 0) + 1));
-  // Same definition as the Documents screen: every indexed document, whatever its status.
-  const byBand = { procedure: 0, manual: 0, norm: 0, erp: 0 } as Record<BandKind, number>;
-  plant.documents.forEach((d) => byBand[d.band]++);
   const open = db.alerts.filter((a) => a.status === "open");
-  const sev = (s: Alert["severity"]) => open.filter((a) => a.severity === s).length;
-  const top = open.find((a) => a.severity === "high");
+  const count = (severity: Alert["severity"]) => open.filter((a) => a.severity === severity).length;
   return {
-    today: { questions: todays.length, answered, notFound: todays.length - answered, medianLatencyMs: 4100 },
-    week: days,
-    documents: { indexed: plant.documents.length, byBand, processing: 0, retrying: 0, quarantined: db.quarantine.length },
-    openAlerts: { high: sev("high"), medium: sev("medium"), low: sev("low") },
-    finding: top
-      ? `${top.title}. Technicians asked about it ${counts.get("Coolant concentration") ?? 0} times this week.`
-      : "No high-severity alerts are open.",
+    today: questionsToday(),
+    week: questionsPerDay(),
+    documents: indexedDocuments(),
+    openAlerts: { high: count("high"), medium: count("medium"), low: count("low") },
+    finding: findingFrom(open),
   };
 }
 
@@ -107,32 +124,54 @@ function matchAnswer(question: string): Answer | null {
   return null;
 }
 
-async function* ask(question: string, opts: Parameters<AtlasApi["ask"]>[1]): AsyncIterable<AskEvent> {
-  await wait(150);
+const NOT_FOUND_TEXT = "I couldn't find this in your documents. Nothing indexed mentions it closely enough for me to answer with a source.";
+const NEARBY_FALLBACK = ["d-pnt014", "d-pnt021", "d-man-cnc07"];
+const NEARBY_SHOWN = 3;
+const TITLE_CHARS = 60;
+
+/** What the demo will say to a question: a canned answer, or that it found nothing. */
+function replyTo(question: string) {
   const base = matchAnswer(question);
-  const answerId = `a-${Date.now().toString(36)}`;
-  const conversationId = opts.conversationId ?? `c-${Date.now().toString(36)}`;
-  const citations: Citation[] = base ? clone(base.citations) : [];
-  const notes = base ? clone(base.notes) : [];
-  yield { type: "meta", answerId, citations, notes };
-  const text = base?.text ??
-    "I couldn't find this in your documents. Nothing indexed mentions it closely enough for me to answer with a source.";
-  for (const piece of text.match(/\S+\s*/g) ?? []) {
+  if (!base) return { outcome: "not_found" as const, text: NOT_FOUND_TEXT, citations: [] as Citation[], notes: [] as string[], nearby: nearbyTo(question) };
+  return { outcome: "answered" as const, text: base.text, citations: clone(base.citations), notes: clone(base.notes), nearby: [] as string[] };
+}
+
+function nearbyTo(question: string) {
+  const word = question.split(/\s+/).find((w) => w.length > 4);
+  const found = filterDocs({ q: word }).slice(0, NEARBY_SHOWN).map((d) => d.id);
+  return found.length ? found : NEARBY_FALLBACK;
+}
+
+/** Keeps the answer, in its conversation or in a new one. */
+function remember(answer: Answer) {
+  db.answers.push(answer);
+  const conversation = db.conversations.find((c) => c.id === answer.conversationId);
+  if (!conversation) return void db.conversations.unshift({ id: answer.conversationId, title: answer.question.slice(0, TITLE_CHARS), updatedAt: answer.askedAt, answerIds: [answer.id] });
+  conversation.answerIds.push(answer.id);
+  conversation.updatedAt = answer.askedAt;
+}
+
+type AskOptions = Parameters<AtlasApi["ask"]>[1];
+
+type Asked = { id: string; conversationId: string; question: string };
+
+const answerFrom = (asked: Asked, reply: ReturnType<typeof replyTo>): Answer => ({
+  ...reply, ...asked, askedById: plant.ME_ID, askedAt: clockNow().toISOString(),
+  latencyMs: 1900 + reply.text.length * 6, model: db.settings.chatModel.split(" ")[0], scope: null, feedback: null,
+});
+
+async function* ask(question: string, opts: AskOptions): AsyncIterable<AskEvent> {
+  await wait(150);
+  const asked: Asked = { id: `a-${Date.now().toString(36)}`, conversationId: opts.conversationId ?? `c-${Date.now().toString(36)}`, question };
+  const reply = replyTo(question);
+  yield { type: "meta", answerId: asked.id, citations: reply.citations, notes: reply.notes };
+  for (const piece of reply.text.match(/\S+\s*/g) ?? []) {
     if (opts.signal?.aborted) return;
     await wait(18 + Math.random() * 30);
     yield { type: "token", t: piece };
   }
-  const answer: Answer = {
-    id: answerId, conversationId, question, askedById: plant.ME_ID, askedAt: clockNow().toISOString(),
-    outcome: base ? "answered" : "not_found", text, citations, notes,
-    nearby: base ? [] : filterDocs({ q: question.split(/\s+/).find((w) => w.length > 4) }).slice(0, 3).map((d) => d.id),
-    latencyMs: 1900 + text.length * 6, model: db.settings.chatModel.split(" ")[0], scope: null, feedback: null,
-  };
-  if (!answer.nearby.length && !base) answer.nearby = ["d-pnt014", "d-pnt021", "d-man-cnc07"];
-  db.answers.push(answer);
-  const conv = db.conversations.find((c) => c.id === conversationId);
-  if (conv) { conv.answerIds.push(answerId); conv.updatedAt = answer.askedAt; }
-  else db.conversations.unshift({ id: conversationId, title: question.slice(0, 60), updatedAt: answer.askedAt, answerIds: [answerId] });
+  const answer = answerFrom(asked, reply);
+  remember(answer);
   yield { type: "done", answer };
 }
 

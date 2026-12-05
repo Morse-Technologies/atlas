@@ -3,7 +3,7 @@
 // snake_case and the app's camelCase by wire.ts; contract.ts checks the types against the contract.
 import { camelizeKeys, snakeizeKeys } from "./wire";
 import type {
-  AskEvent, AtlasApi, AuditEvent, BandKind, Document, DocumentFilter, FolderCheck, GraphEdge, LoginChallenge, Overview, Page, Person, UploadResult,
+  AskEvent, AtlasApi, AuditEvent, Document, DocumentFilter, FolderCheck, GraphEdge, LoginChallenge, Overview, Page, Person, UploadResult,
 } from "./types";
 
 const BASE = "/api/v1";
@@ -11,7 +11,6 @@ const PAGE_SIZE = 200; // the server's maximum
 /** Rows per page of the lists a screen pages through. */
 export const LIST_PAGE_SIZE = 50;
 const MAX_PAGES = 50; // a list that long means something is wrong; stop instead of looping
-const BANDS: BandKind[] = ["procedure", "manual", "norm", "erp"];
 
 /** A non-2xx answer. `status` lets callers tell "not found" from "forbidden"; `message` is the server's title. */
 export class ApiError extends Error {
@@ -105,9 +104,9 @@ const versionUrl = (documentId: string, versionId: string, file: "file" | "origi
 
 /** Gives a document the address of its current PDF (when the viewer can show it) and of its original file. */
 const withFile = (d: Document): Document => {
-  const versions = d.versions.map((v) => ({ ...v, sample: v.preview ? versionUrl(d.id, v.id, "file") : undefined }));
-  const sample = versions.find((v) => v.id === d.currentVersionId)?.sample;
-  return { ...d, versions, sample, originalUrl: versionUrl(d.id, d.currentVersionId, "original") };
+  const versions = d.versions.map((v) => ({ ...v, previewUrl: v.preview ? versionUrl(d.id, v.id, "file") : undefined }));
+  const previewUrl = versions.find((v) => v.id === d.currentVersionId)?.previewUrl;
+  return { ...d, versions, previewUrl, originalUrl: versionUrl(d.id, d.currentVersionId, "original") };
 };
 
 function documentQuery(f: DocumentFilter = {}): Call["query"] {
@@ -115,33 +114,40 @@ function documentQuery(f: DocumentFilter = {}): Call["query"] {
 }
 
 function withEveryBand(o: Overview): Overview {
-  const byBand = Object.fromEntries(BANDS.map((b) => [b, o.documents.byBand[b] ?? 0])) as Overview["documents"]["byBand"];
+  const sent = o.documents.byBand;
+  const byBand = { procedure: sent.procedure ?? 0, manual: sent.manual ?? 0, norm: sent.norm ?? 0, erp: sent.erp ?? 0 };
   return { ...o, documents: { ...o.documents, byBand } };
+}
+
+const FRAME_END = "\n\n";
+const DATA_PREFIX = "data: ";
+
+/** The text of each server-sent frame, as soon as it is complete. */
+async function* framesOf(body: ReadableStream<Uint8Array>): AsyncIterable<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    const frames = (buffer + decoder.decode(read.value, { stream: true })).split(FRAME_END);
+    buffer = frames.pop() ?? "";
+    yield* frames;
+  }
 }
 
 /** Server-sent events: one AskEvent per `data:` line; lines starting with ":" are keep-alive pings. */
 export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncIterable<AskEvent> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
   let finished = false;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-      const event = parseFrame(buffer.slice(0, end));
-      buffer = buffer.slice(end + 2);
-      if (!event) continue;
-      yield event;
-      finished = event.type === "done" || event.type === "error";
-    }
+  for await (const frame of framesOf(body)) {
+    const event = parseFrame(frame);
+    if (!event) continue;
+    yield event;
+    finished = event.type === "done" || event.type === "error";
   }
   if (!finished) yield { type: "error", message: "The answer stopped before it was complete." };
 }
 
 function parseFrame(frame: string): AskEvent | null {
-  const data = frame.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+  const data = frame.split("\n").filter((l) => l.startsWith(DATA_PREFIX)).map((l) => l.slice(DATA_PREFIX.length)).join("\n");
   return data ? camelizeKeys<AskEvent>(JSON.parse(data)) : null;
 }
 

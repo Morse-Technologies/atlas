@@ -58,13 +58,13 @@ describe("lists", () => {
   it("gives a document with a preview the address of its current PDF", async () => {
     server({ body: [{ id: "d1", current_version_id: "v9", versions: [{ id: "v9", preview: true }] }] });
     const [doc] = await httpApi.documents();
-    expect(doc.sample).toBe("/api/v1/documents/d1/versions/v9/file");
+    expect(doc.previewUrl).toBe("/api/v1/documents/d1/versions/v9/file");
   });
 
   it("offers only the original for a document the viewer cannot show", async () => {
     server({ body: [{ id: "d1", current_version_id: "v9", versions: [{ id: "v9", preview: false }] }] });
     const [doc] = await httpApi.documents();
-    expect(doc.sample).toBeUndefined();
+    expect(doc.previewUrl).toBeUndefined();
     expect(doc.originalUrl).toBe("/api/v1/documents/d1/versions/v9/original");
   });
 });

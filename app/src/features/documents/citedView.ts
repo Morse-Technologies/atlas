@@ -25,5 +25,5 @@ export function citedHighlight({ page, cite, box }: CitedView, band: BandKind) {
 /** The file to show: the cited revision when it is no longer the current one. */
 export function citedFile(doc: Document, versionId: string | null) {
   const earlier = doc.versions.find((v) => v.id === versionId && v.id !== doc.currentVersionId);
-  return { earlier, preview: earlier ? earlier.sample : doc.sample };
+  return { earlier, preview: earlier ? earlier.previewUrl : doc.previewUrl };
 }

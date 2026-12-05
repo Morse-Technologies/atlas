@@ -51,7 +51,7 @@ export interface DocumentVersion {
   /** The viewer can show this version (a PDF, or a format the server renders to PDF). */
   preview: boolean;
   /** The PDF of this version, when it has a preview. */
-  sample?: string;
+  previewUrl?: string;
 }
 
 export interface FieldProvenance {
@@ -83,7 +83,7 @@ export interface Document {
   versions: DocumentVersion[];
   provenance: FieldProvenance[];
   summary: string;
-  sample?: string; // the PDF to show for the current version, when it has a preview
+  previewUrl?: string; // the PDF to show for the current version, when it has a preview
   originalUrl?: string; // download of the file as it was read
 }
 
@@ -228,6 +228,7 @@ export interface QuestionLogEntry {
   outcome: Outcome;
 }
 
+/** Settings an admin can change at run time; models and network isolation are set in the deployment. */
 export interface Settings {
   orgName: string;
   chatModel: string;
@@ -271,13 +272,13 @@ export interface DocumentFilter {
 
 /** Alert change; `note` is the reason kept in the audit log (required by the UI when dismissing). */
 export type AlertPatch = Partial<Pick<Alert, "status" | "assigneeId">> & { note?: string };
-/** Settings an admin can change at run time; models and network isolation are set in the deployment. */
 /** The alert fields a patch changes, without the audit-only note. */
 export function alertChanges(patch: AlertPatch): Omit<AlertPatch, "note"> {
   const changes = { ...patch };
   delete changes.note; // the note goes to the audit log, not the alert
   return changes;
 }
+/** The settings an admin changes on screen. */
 export type SettingsPatch = Partial<Pick<Settings, "orgName" | "notFoundThreshold" | "answerLanguage" | "searchLanguage" | "retentionDays" | "requireCitation" | "warnContradictions">>;
 
 /** Step one of signing in. `needsCode` is false for accounts without a second factor. */
