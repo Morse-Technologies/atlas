@@ -117,7 +117,7 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     await expect(page).toHaveURL(/\/documents$/);
   });
 
-  test("a screen reads the documents once, and the palette waits for the typing to stop", async () => {
+  test("the assistant reads no document list, and the palette waits for the typing to stop", async () => {
     const asked: string[] = []; // the search text of every first page of documents asked for
     const note = (r: { url(): string }) => {
       const url = new URL(r.url());
@@ -126,10 +126,10 @@ test.describe.serial("Atlas in a browser, from first setup to a cited answer", (
     page.on("request", note);
     await page.goto("/ask");
     await page.waitForLoadState("networkidle");
-    expect(asked).toEqual([""]);
+    expect(asked).toEqual([]); // it fetches only the documents a chat names
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("manual", { delay: 40 });
-    await expect.poll(() => asked).toEqual(["", "manual"]);
+    await expect.poll(() => asked).toEqual(["manual"]);
     page.off("request", note);
     await page.keyboard.press("Escape");
   });

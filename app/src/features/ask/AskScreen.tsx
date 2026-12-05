@@ -5,8 +5,9 @@ import { useMod } from "@/lib/platform";
 import { useRouter, useSearchParams } from "next/navigation";
 import { History, SquarePen } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { newKey, useAskStream, useConversation, useConversations, useDocuments, useFeedback, usePeopleNames } from "@/features/hooks";
-import type { Answer, Document, PersonName } from "@/lib/api/types";
+import { newKey, useAskStream, useConversation, useConversations, useDocumentsById, useFeedback, usePeopleNames } from "@/features/hooks";
+import { joinAnswers, namedDocumentIds } from "@/lib/answers";
+import type { Answer, PersonName } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { demo } from "@/lib/demo";
 import { Button, Kbd, Mark, Skeleton, Tooltip, buttonStyles } from "@/ui/atoms";
@@ -15,11 +16,11 @@ import { AskComposer, AssistantMessage, HistoryList, UserMessage } from "@/ui/or
 
 const HISTORY_SKELETON_ROWS = 5;
 
-function useLookups() {
-  const { data: docs } = useDocuments({});
+function useLookups(documentIds: readonly string[]) {
+  const docs = useDocumentsById(documentIds);
   const { data: people } = usePeopleNames();
   return {
-    docs: useMemo(() => new Map<string, Document>((docs ?? []).map((d) => [d.id, d])), [docs]),
+    docs,
     people: useMemo(() => new Map<string, PersonName>((people ?? []).map((p) => [p.id, p])), [people]),
   };
 }
@@ -78,15 +79,15 @@ function useVotes() {
 
 /** The Assistant: history on the left, the chat in the middle, a floating composer at the foot. */
 export function AskScreen({ conversationId }: { conversationId?: string }) {
-  const lookups = useLookups();
   const conv = useConversation(conversationId ?? "");
   const [draft, setDraft] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const session = useAskSession(conversationId);
   useNewChatShortcut();
 
-  const turns: Answer[] = [...(conv.data?.answers ?? []), ...session.localAnswers];
+  const turns = joinAnswers(conv.data?.answers ?? [], session.localAnswers);
   const streaming = session.state.status === "streaming" ? session.state : null;
+  const lookups = useLookups(namedDocumentIds(turns, streaming?.citations ?? []));
   const empty = !conversationId && turns.length === 0 && !streaming && session.state.status !== "error";
   const title = conv.data?.conversation.title ?? turns[0]?.question ?? (streaming ? streaming.question : "New chat");
   const send = (q: string) => { setDraft(""); return session.submit(q); };

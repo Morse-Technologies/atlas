@@ -65,13 +65,27 @@ function CitationRules({ settings: s, save }: SectionProps) {
         control={<Switch aria-label="Always cite a source" checked={s.requireCitation} onCheckedChange={(v) => save({ requireCitation: v }, "Citation rule")} />} />
       <SwitchRow title="Warn about contradictions" description="When two current documents disagree, the answer says so and names both."
         control={<Switch aria-label="Warn about contradictions" checked={s.warnContradictions} onCheckedChange={(v) => save({ warnContradictions: v }, "Contradiction warning")} />} />
-      <Field label={`Relevance needed to answer: ${s.notFoundThreshold.toFixed(2)}`} help="Higher means more “not found” and fewer weak answers. Calibrated with your organization's evaluation set; 0.35 is the starting point.">
-        {({ id, describedBy }) => (
-          <input id={id} aria-describedby={describedBy} type="range" min={0.2} max={0.6} step={0.05} value={s.notFoundThreshold}
-            onChange={(e) => save({ notFoundThreshold: Number(e.target.value) }, "Threshold")} className="h-10 w-full accent-[var(--text)]" />
-        )}
-      </Field>
+      <RelevanceField settings={s} save={save} />
     </>
+  );
+}
+
+/** Saved when the person lets go: every step of a drag would be a write, a toast and an audit event. */
+function RelevanceField({ settings: s, save }: SectionProps) {
+  const [dragged, setDragged] = useState<number | null>(null);
+  const value = dragged ?? s.notFoundThreshold;
+  const keep = () => {
+    if (dragged !== null && dragged !== s.notFoundThreshold) save({ notFoundThreshold: dragged }, "Threshold");
+    setDragged(null);
+  };
+  return (
+    <Field label={`Relevance needed to answer: ${value.toFixed(2)}`} help="Higher means more “not found” and fewer weak answers. Calibrated with your organization's evaluation set; 0.35 is the starting point.">
+      {({ id, describedBy }) => (
+        <input id={id} aria-describedby={describedBy} type="range" min={0.2} max={0.6} step={0.05} value={value}
+          onChange={(e) => setDragged(Number(e.target.value))} onPointerUp={keep} onKeyUp={keep} onBlur={keep}
+          className="h-10 w-full accent-[var(--text)]" />
+      )}
+    </Field>
   );
 }
 

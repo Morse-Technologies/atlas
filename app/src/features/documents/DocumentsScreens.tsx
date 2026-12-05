@@ -196,6 +196,8 @@ export function DocumentScreen({ id }: { id: string }) {
   const { data: doc, isPending, isError, refetch } = useDocument(id);
 
   if (isError) return <Canvas><ErrorState what="this document" onRetry={() => refetch()} /></Canvas>;
+  const earlier = doc?.versions.find((v) => v.id === params.get("v") && v.id !== doc.currentVersionId);
+  const preview = earlier ? earlier.sample : doc?.sample;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -206,10 +208,11 @@ export function DocumentScreen({ id }: { id: string }) {
           )}
           {cite && doc && <span className="ml-auto inline-flex flex-none items-center gap-1.5 text-small whitespace-nowrap text-muted"><span className="hidden sm:inline">Showing source</span><CiteMark n={Number(cite)} kind={doc.band} /><span className="hidden sm:inline">{docLabel(doc)} page {page}</span><span className="sm:hidden">p.{page}</span></span>}
         </div>
+        {earlier && <p role="status" className="border-b border-rule px-4 py-2 text-small text-muted">This answer cites revision {earlier.revision}, which is no longer the current one.</p>}
         {isPending ? <div className="flex-1 bg-raised p-6"><Skeleton className="mx-auto aspect-[1/1.414] w-full max-w-[900px]" /></div>
-          : doc.sample ? (
+          : preview ? (
             <PdfViewer
-              src={doc.sample}
+              src={preview}
               initialPage={page}
               highlight={hl && hl.length === 4 ? { page, x: hl[0], y: hl[1], w: hl[2], h: hl[3], label: `Source [${cite}]`, band: doc.band } : undefined}
             />

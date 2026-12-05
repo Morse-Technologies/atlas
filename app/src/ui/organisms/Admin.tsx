@@ -1,4 +1,5 @@
 "use client";
+import { copyText } from "@/lib/clipboard";
 import { ChevronRight, Copy } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "ravennight/src/components/molecules/shared/toast";
@@ -34,7 +35,7 @@ function AuditRow({ event, people, docs }: EventProps) {
         <div className="flex flex-col items-start gap-2 md:pl-[68px]">
           <p className="max-w-[80ch] break-words"><WithDocChips text={detail} docs={docs} /></p>
           <p className="text-small break-all text-muted num">Event {event.id} · {event.subject}</p>
-          <Button variant="outline" onClick={() => { navigator.clipboard?.writeText(event.hash); toast("Hash copied"); }} aria-label={`Copy hash of event ${event.id}`}>
+          <Button variant="outline" onClick={() => void copyText(event.hash).then((done) => toast(done ? "Hash copied" : "Couldn't copy the hash."))} aria-label={`Copy hash of event ${event.id}`}>
             <Copy />{event.hash.slice(0, 8)}…
           </Button>
         </div>

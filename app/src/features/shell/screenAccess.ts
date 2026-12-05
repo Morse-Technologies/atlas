@@ -9,7 +9,7 @@ export const mayUseWidget = (roles: readonly Role[], needs?: readonly Role[]): b
 export const SCREEN_ROLES: Readonly<Record<string, readonly Role[]>> = {
   "/alerts": ["curator", "admin"],
   "/sources": ["editor_metadata", "admin"],
-  "/audit": ["auditor", "admin"],
+  "/audit": ["auditor"],
   "/users": ["admin"],
   "/settings": ["admin"],
 };
