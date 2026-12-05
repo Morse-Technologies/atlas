@@ -34,6 +34,9 @@ app/src/ui/organisms/KnowledgeMap.tsx
 # Quality alerts
 app/src/app/(app)/alerts/
 app/src/features/quality/AlertsScreen.tsx
+app/src/features/quality/alerts/
+app/src/features/quality/knowledge/
+app/src/features/admin/audit/
 app/src/ui/organisms/Alerts.tsx
 app/src/ui/organisms/AlertEvidence.tsx
 app/src/lib/differingValues.ts
