@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { LoginScreen } from "@/features/access/AccessScreens";
+import { LoginScreen } from "@/features/access/LoginScreen";
 
 export const metadata = { title: "Sign in" };
 

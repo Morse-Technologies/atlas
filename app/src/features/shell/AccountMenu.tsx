@@ -2,12 +2,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { toast } from "ravennight/src/components/molecules/shared/toast";
+import { PasswordFields, usePasswordDraft } from "@/features/access/passwords";
 import { newKey, useChangePassword, useDeleteMe } from "@/features/hooks";
 import { api } from "@/lib/api";
-import { Button, HoldButton, Input } from "@/ui/atoms";
-import { Field, Modal } from "@/ui/cells";
+import { Button, HoldButton } from "@/ui/atoms";
+import { Modal } from "@/ui/cells";
 
 /** Ends the session and forgets cached data, so the next account starts clean. */
 function useSignOut() {
@@ -52,29 +53,19 @@ function DeleteMeSheet({ open, onOpenChange, onDeleted }: { open: boolean; onOpe
   );
 }
 
-const MIN_PASSWORD = 12;
-
 function ChangePasswordSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const change = useChangePassword();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const tooShort = next.length > 0 && next.length < MIN_PASSWORD;
-  const submit = () => {
-    change.mutate({ currentPassword: current, newPassword: next }, {
-      onSuccess: () => { toast.success("Password changed. Your other sessions were signed out."); setCurrent(""); setNext(""); onOpenChange(false); },
-      onError: (e: Error) => toast.error(e.message),
-    });
+  const draft = usePasswordDraft();
+  const done = () => { toast.success("Password changed. Your other sessions were signed out."); draft.clear(); onOpenChange(false); };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    change.mutate(draft.change, { onSuccess: done, onError: (err: Error) => toast.error(err.message) });
   };
   return (
     <Modal open={open} onOpenChange={onOpenChange} title="Change password" description="You stay signed in here; other devices are signed out.">
-      <form className="flex flex-col gap-4 p-6" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <Field label="Current password">
-          {({ id }) => <Input id={id} type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />}
-        </Field>
-        <Field label="New password" help={`At least ${MIN_PASSWORD} characters.`} error={tooShort ? `Use at least ${MIN_PASSWORD} characters.` : undefined}>
-          {({ id, describedBy, invalid }) => <Input id={id} type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" aria-describedby={describedBy} aria-invalid={invalid} />}
-        </Field>
-        <Button type="submit" variant="primary" disabled={!current || next.length < MIN_PASSWORD || change.isPending}>Change password</Button>
+      <form className="flex flex-col gap-4 p-6" onSubmit={submit}>
+        <PasswordFields draft={draft} currentLabel="Current password" />
+        <Button type="submit" variant="primary" disabled={!draft.ready || change.isPending}>Change password</Button>
       </form>
     </Modal>
   );
