@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/morse/atlas/server/internal/documents/documentsdb"
+	"github.com/morse/atlas/server/internal/platform/db"
 )
 
 // orphanGrace is how long deleted content and unreferenced files are kept before they are erased. It covers a file
@@ -63,11 +64,8 @@ func (m *Module) removeFiles(tenant uuid.UUID, hash string) error {
 }
 
 func (m *Module) liveContentHashes(ctx context.Context, tenant uuid.UUID) (map[string]bool, error) {
-	var hashes []string
-	err := m.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		var listErr error
-		hashes, listErr = documentsdb.New(tx).ListLiveContentHashes(ctx)
-		return listErr
+	hashes, err := db.Load(ctx, m.DB.Tenant(tenant), func(tx pgx.Tx) ([]string, error) {
+		return documentsdb.New(tx).ListLiveContentHashes(ctx)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list live content hashes: %w", err)

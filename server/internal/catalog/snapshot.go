@@ -121,11 +121,7 @@ type Service struct{ DB *db.DB }
 
 // Snapshot returns the taxonomy of one tenant.
 func (s *Service) Snapshot(ctx context.Context, tenant uuid.UUID) (Snapshot, error) {
-	var out Snapshot
-	err := s.DB.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		var loadErr error
-		out, loadErr = Load(ctx, tx)
-		return loadErr
+	return db.Load(ctx, s.DB.Tenant(tenant), func(tx pgx.Tx) (Snapshot, error) {
+		return Load(ctx, tx)
 	})
-	return out, err
 }

@@ -116,3 +116,27 @@ func NotFoundIfNoRows(err error, what string) error {
 	}
 	return fmt.Errorf("%s: %w", what, err)
 }
+
+// TxRunner runs fn in one transaction; DB.Tenant and DB.Scoped make them.
+type TxRunner func(ctx context.Context, fn func(pgx.Tx) error) error
+
+// Tenant runs transactions that see everything of one tenant (see InTenantTx).
+func (d *DB) Tenant(id uuid.UUID) TxRunner {
+	return func(ctx context.Context, fn func(pgx.Tx) error) error { return d.InTenantTx(ctx, id, fn) }
+}
+
+// Scoped runs transactions that see what one person may read (see InScopeTx).
+func (d *DB) Scoped(scope Scope) TxRunner {
+	return func(ctx context.Context, fn func(pgx.Tx) error) error { return d.InScopeTx(ctx, scope, fn) }
+}
+
+// Load runs load in a transaction and returns what it read, along with the error of the load or of the transaction.
+func Load[T any](ctx context.Context, run TxRunner, load func(pgx.Tx) (T, error)) (T, error) {
+	var out T
+	err := run(ctx, func(tx pgx.Tx) error {
+		var loadErr error
+		out, loadErr = load(tx)
+		return loadErr
+	})
+	return out, err
+}

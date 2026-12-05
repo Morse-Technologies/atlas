@@ -77,22 +77,39 @@ func (s *Service) Verify(ctx context.Context, tenant uuid.UUID) (Verification, e
 }
 
 func walk(ctx context.Context, q *auditdb.Queries) (Verification, error) {
-	result, prev, after := Verification{OK: true}, GenesisHash, int64(0)
+	at := chainPosition{hash: GenesisHash}
 	for {
-		rows, err := q.ListEventsOldestFirst(ctx, auditdb.ListEventsOldestFirstParams{After: after, PageSize: verifyBatch})
+		rows, err := q.ListEventsOldestFirst(ctx, auditdb.ListEventsOldestFirstParams{After: at.id, PageSize: verifyBatch})
 		if err != nil {
-			return result, fmt.Errorf("audit: verify: %w", err)
+			return at.verification(nil), fmt.Errorf("audit: verify: %w", err)
 		}
-		for _, r := range rows {
-			e := fromRow(r)
-			if !linkIsValid(prev, e) {
-				return Verification{Checked: result.Checked, BrokenAt: &e.ID}, nil
-			}
-			prev, after = e.Hash, e.ID
-			result.Checked++
-		}
-		if len(rows) < verifyBatch {
-			return result, nil
+		brokenAt := at.follow(rows)
+		if brokenAt != nil || len(rows) < verifyBatch {
+			return at.verification(brokenAt), nil
 		}
 	}
+}
+
+// chainPosition is how far the chain has been checked: the last good event and how many were good.
+type chainPosition struct {
+	hash    string
+	id      int64
+	checked int64
+}
+
+// follow advances along rows and stops at the first event whose link or hash does not match, returning its id.
+func (p *chainPosition) follow(rows []auditdb.AuditEvent) (brokenAt *int64) {
+	for _, r := range rows {
+		e := fromRow(r)
+		if !linkIsValid(p.hash, e) {
+			return &e.ID
+		}
+		p.hash, p.id = e.Hash, e.ID
+		p.checked++
+	}
+	return nil
+}
+
+func (p *chainPosition) verification(brokenAt *int64) Verification {
+	return Verification{OK: brokenAt == nil, Checked: p.checked, BrokenAt: brokenAt}
 }

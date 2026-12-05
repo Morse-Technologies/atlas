@@ -201,11 +201,8 @@ func rerankOrNone(c candidate) float32 {
 }
 
 func (s *Service) ownConversation(ctx context.Context, who Actor, id uuid.UUID) (searchdb.GetOwnConversationRow, error) {
-	var row searchdb.GetOwnConversationRow
-	err := s.DB.InTenantTx(ctx, who.TenantID, func(tx pgx.Tx) error {
-		var getErr error
-		row, getErr = searchdb.New(tx).GetOwnConversation(ctx, searchdb.GetOwnConversationParams{ID: id, UserID: who.UserID})
-		return db.NotFoundIfNoRows(getErr, "conversation")
+	return db.Load(ctx, s.DB.Tenant(who.TenantID), func(tx pgx.Tx) (searchdb.GetOwnConversationRow, error) {
+		row, err := searchdb.New(tx).GetOwnConversation(ctx, searchdb.GetOwnConversationParams{ID: id, UserID: who.UserID})
+		return row, db.NotFoundIfNoRows(err, "conversation")
 	})
-	return row, err
 }

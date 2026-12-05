@@ -42,7 +42,10 @@ func PlanScan(in ScanInput) ScanPlan {
 	gone := goneFiles(in.Known, in.Seen)
 	moves, gone, added := matchMoves(gone, added)
 	plan := ScanPlan{Fetch: append(externalIDs(changed), externalIDs(added)...), Moves: moves}
-	plan.Delete, plan.HeldDeletions = applyMassDeletionHold(externalIDs(gone), len(in.Known), in.AllowMassDeletion)
+	plan.Delete = externalIDs(gone)
+	if !in.AllowMassDeletion {
+		plan.Delete, plan.HeldDeletions = holdOutageDeletions(plan.Delete, len(in.Known))
+	}
 	return plan
 }
 
@@ -113,9 +116,9 @@ func remainingAdded(added []FileState, moves []Move) []FileState {
 	return out
 }
 
-// applyMassDeletionHold returns the deletions to apply and how many were held back.
-func applyMassDeletionHold(deletes []string, knownCount int, allow bool) ([]string, int) {
-	if allow || !looksLikeOutage(len(deletes), knownCount) {
+// holdOutageDeletions returns the deletions to apply and how many were held back.
+func holdOutageDeletions(deletes []string, knownCount int) ([]string, int) {
+	if !looksLikeOutage(len(deletes), knownCount) {
 		return deletes, 0
 	}
 	return nil, len(deletes)

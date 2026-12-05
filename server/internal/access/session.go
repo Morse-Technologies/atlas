@@ -11,6 +11,7 @@ import (
 
 	"github.com/morse/atlas/server/internal/access/accessdb"
 	"github.com/morse/atlas/server/internal/audit"
+	"github.com/morse/atlas/server/internal/platform/db"
 	"github.com/morse/atlas/server/internal/platform/errs"
 )
 
@@ -49,13 +50,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	if err != nil {
 		return Principal{}, unauthenticated(err)
 	}
-	var principal Principal
-	err = s.DB.InTenantTx(ctx, session.TenantID, func(tx pgx.Tx) error {
-		var txErr error
-		principal, txErr = s.principalFor(ctx, tx, session)
-		return txErr
+	return db.Load(ctx, s.DB.Tenant(session.TenantID), func(tx pgx.Tx) (Principal, error) {
+		return s.principalFor(ctx, tx, session)
 	})
-	return principal, err
 }
 
 // unauthenticated hides "no such session" behind the one answer a client may see, but keeps real faults.

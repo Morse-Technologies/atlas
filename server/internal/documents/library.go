@@ -91,11 +91,8 @@ const filterAll = "all"
 
 // List returns one page of documents in id order, and the cursor of the next page (uuid.Nil: none).
 func (l *Library) List(ctx context.Context, who Actor, in Listing) ([]Document, uuid.UUID, error) {
-	var docs []Document
-	err := l.DB.InScopeTx(ctx, db.Scope{Tenant: who.TenantID, User: who.UserID}, func(tx pgx.Tx) error {
-		var listErr error
-		docs, listErr = l.page(ctx, tx, in)
-		return listErr
+	docs, err := db.Load(ctx, l.DB.Scoped(db.Scope{Tenant: who.TenantID, User: who.UserID}), func(tx pgx.Tx) ([]Document, error) {
+		return l.page(ctx, tx, in)
 	})
 	if err != nil || int32(len(docs)) <= in.Size {
 		return docs, uuid.Nil, err
@@ -135,13 +132,9 @@ func likeEscape(s string) string {
 
 // Get returns one document.
 func (l *Library) Get(ctx context.Context, who Actor, id uuid.UUID) (Document, error) {
-	var doc Document
-	err := l.DB.InScopeTx(ctx, db.Scope{Tenant: who.TenantID, User: who.UserID}, func(tx pgx.Tx) error {
-		var getErr error
-		doc, getErr = l.load(ctx, tx, id)
-		return getErr
+	return db.Load(ctx, l.DB.Scoped(db.Scope{Tenant: who.TenantID, User: who.UserID}), func(tx pgx.Tx) (Document, error) {
+		return l.load(ctx, tx, id)
 	})
-	return doc, err
 }
 
 func (l *Library) load(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Document, error) {

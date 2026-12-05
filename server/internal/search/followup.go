@@ -88,13 +88,10 @@ func (s *Service) rewriteFollowUp(ctx context.Context, t *turn) (string, error) 
 }
 
 func (s *Service) lastQuestion(ctx context.Context, t *turn) (string, error) {
-	var question string
-	err := s.DB.InTenantTx(ctx, t.who.TenantID, func(tx pgx.Tx) error {
-		var getErr error
-		question, getErr = searchdb.New(tx).GetLastQuestion(ctx, searchdb.GetLastQuestionParams{ConversationID: t.q.ConversationID, UserID: t.who.UserID})
-		return db.NotFoundIfNoRows(getErr, "previous question")
+	return db.Load(ctx, s.DB.Tenant(t.who.TenantID), func(tx pgx.Tx) (string, error) {
+		question, err := searchdb.New(tx).GetLastQuestion(ctx, searchdb.GetLastQuestionParams{ConversationID: t.q.ConversationID, UserID: t.who.UserID})
+		return question, db.NotFoundIfNoRows(err, "previous question")
 	})
-	return question, err
 }
 
 // askToRewrite runs the model in one of the same slots as answers, so rewriting never adds load beyond the limit.

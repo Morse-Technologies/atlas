@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/morse/atlas/server/internal/access"
+	"github.com/morse/atlas/server/internal/platform/db"
 	"github.com/morse/atlas/server/internal/platform/errs"
 	"github.com/morse/atlas/server/internal/platform/models/llm"
 )
@@ -196,11 +197,8 @@ func (t *turn) withoutCitations(text string) {
 
 // settingsFor reads the organization's settings; if they cannot be read the defaults apply, never a failure.
 func (s *Service) settingsFor(ctx context.Context, who Actor) access.Settings {
-	var out access.Settings
-	err := s.DB.InTenantTx(ctx, who.TenantID, func(tx pgx.Tx) error {
-		var loadErr error
-		out, loadErr = access.LoadSettings(ctx, tx)
-		return loadErr
+	out, err := db.Load(ctx, s.DB.Tenant(who.TenantID), func(tx pgx.Tx) (access.Settings, error) {
+		return access.LoadSettings(ctx, tx)
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "settings unavailable, using defaults", "error", err)

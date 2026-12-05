@@ -54,11 +54,8 @@ func (s *Service) Alerts(ctx context.Context, who Actor, page AlertPage) ([]Aler
 	if before == uuid.Nil {
 		before = uuid.Max
 	}
-	var rows []graphdb.GraphAlert
-	err := s.DB.InScopeTx(ctx, db.Scope{Tenant: who.TenantID, User: who.UserID}, func(tx pgx.Tx) error {
-		var listErr error
-		rows, listErr = graphdb.New(tx).ListAlertsPage(ctx, graphdb.ListAlertsPageParams{Before: before, PageSize: page.Size + 1})
-		return listErr
+	rows, err := db.Load(ctx, s.DB.Scoped(db.Scope{Tenant: who.TenantID, User: who.UserID}), func(tx pgx.Tx) ([]graphdb.GraphAlert, error) {
+		return graphdb.New(tx).ListAlertsPage(ctx, graphdb.ListAlertsPageParams{Before: before, PageSize: page.Size + 1})
 	})
 	if err != nil {
 		return nil, uuid.Nil, fmt.Errorf("list alerts: %w", err)
@@ -97,13 +94,9 @@ type AlertChange struct {
 // UpdateAlert changes an alert's status or assignee. Dismissing needs a reason. The audit log gets the new
 // status, never the reason, which is free text.
 func (s *Service) UpdateAlert(ctx context.Context, who Actor, c AlertChange) (Alert, error) {
-	var out Alert
-	err := s.DB.InScopeTx(ctx, db.Scope{Tenant: who.TenantID, User: who.UserID}, func(tx pgx.Tx) error {
-		var saveErr error
-		out, saveErr = s.saveAlert(ctx, tx, changing{who: who, change: c})
-		return saveErr
+	return db.Load(ctx, s.DB.Scoped(db.Scope{Tenant: who.TenantID, User: who.UserID}), func(tx pgx.Tx) (Alert, error) {
+		return s.saveAlert(ctx, tx, changing{who: who, change: c})
 	})
-	return out, err
 }
 
 type changing struct {

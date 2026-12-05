@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/morse/atlas/server/internal/access"
+	"github.com/morse/atlas/server/internal/platform/db"
 	"github.com/morse/atlas/server/internal/platform/models/tei"
 	"github.com/morse/atlas/server/internal/search/searchdb"
 )
@@ -72,13 +73,9 @@ func (s *Service) gather(ctx context.Context, l lookup, clock *stageClock) ([]ca
 }
 
 func (s *Service) allowedSets(ctx context.Context, who Actor) ([]uuid.UUID, error) {
-	var sets []uuid.UUID
-	err := s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
-		var setErr error
-		sets, setErr = access.AllowedACLSets(ctx, tx, who.UserID)
-		return setErr
+	return db.Load(ctx, s.DB.Scoped(who.scope()), func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return access.AllowedACLSets(ctx, tx, who.UserID)
 	})
-	return sets, err
 }
 
 // searchBoth runs the word search and the vector search at once. A failing vector search only degrades the
@@ -110,11 +107,8 @@ func (s *Service) searchWords(ctx context.Context, l lookup) ([]uuid.UUID, error
 	}
 	clock.lap("terms")
 	defer func() { clock.lap("query"); clock.logAs(ctx, "word search", 0) }()
-	var ids []uuid.UUID
-	err := s.DB.InScopeTx(ctx, l.who.scope(), func(tx pgx.Tx) error {
-		var queryErr error
-		ids, queryErr = wordMatches(ctx, tx, wordQuery{terms: query, acl: l.acl})
-		return queryErr
+	ids, err := db.Load(ctx, s.DB.Scoped(l.who.scope()), func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return wordMatches(ctx, tx, wordQuery{terms: query, acl: l.acl})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("word search: %w", err)
@@ -172,13 +166,9 @@ func (s *Service) load(ctx context.Context, who Actor, merged []fused) ([]candid
 }
 
 func (s *Service) readPassages(ctx context.Context, who Actor, ids []uuid.UUID) ([]searchdb.GetCandidateChunksRow, error) {
-	var rows []searchdb.GetCandidateChunksRow
-	err := s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
-		var getErr error
-		rows, getErr = searchdb.New(tx).GetCandidateChunks(ctx, ids)
-		return getErr
+	return db.Load(ctx, s.DB.Scoped(who.scope()), func(tx pgx.Tx) ([]searchdb.GetCandidateChunksRow, error) {
+		return searchdb.New(tx).GetCandidateChunks(ctx, ids)
 	})
-	return rows, err
 }
 
 // orderLike pairs rows with their fused ranks, in fused order, skipping passages retired since the search.

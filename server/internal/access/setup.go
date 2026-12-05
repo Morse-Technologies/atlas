@@ -35,11 +35,8 @@ func (s *Service) SetupDone(ctx context.Context) (bool, error) {
 	if err != nil || len(tenants) == 0 {
 		return false, err
 	}
-	var users int64
-	err = s.DB.InTenantTx(ctx, tenants[0].ID, func(tx pgx.Tx) error {
-		var countErr error
-		users, countErr = accessdb.New(tx).CountUsers(ctx)
-		return countErr
+	users, err := db.Load(ctx, s.DB.Tenant(tenants[0].ID), func(tx pgx.Tx) (int64, error) {
+		return accessdb.New(tx).CountUsers(ctx)
 	})
 	return users > 0, err
 }

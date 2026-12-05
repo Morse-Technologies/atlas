@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"github.com/getkin/kin-openapi/openapi3"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -61,17 +63,34 @@ func requirementsFromSpec() (map[string]requirement, error) {
 	}
 	reqs := map[string]requirement{}
 	for path, item := range spec.Paths.Map() {
-		for method, op := range item.Operations() {
-			role, hasRole := op.Extensions["x-atlas-role"].(string)
-			public := op.Security != nil && len(*op.Security) == 0
-			if !public && !hasRole {
-				return nil, fmt.Errorf("%s %s has no security: [] and no x-atlas-role", method, path)
-			}
-			feature, _ := op.Extensions["x-atlas-feature"].(string)
-			reqs[op.OperationID] = requirement{public: public, role: roleFor(role), feature: feature}
+		ofPath, err := requirementsOfPath(path, item)
+		if err != nil {
+			return nil, err
 		}
+		maps.Copy(reqs, ofPath)
 	}
 	return reqs, nil
+}
+
+// requirementsOfPath reads the requirement of each operation on one path; every one must declare it.
+func requirementsOfPath(path string, item *openapi3.PathItem) (map[string]requirement, error) {
+	reqs := map[string]requirement{}
+	for method, op := range item.Operations() {
+		req, declared := requirementOf(op)
+		if !declared {
+			return nil, fmt.Errorf("%s %s has no security: [] and no x-atlas-role", method, path)
+		}
+		reqs[op.OperationID] = req
+	}
+	return reqs, nil
+}
+
+// requirementOf reads who may call an operation; declared is false when the contract says neither.
+func requirementOf(op *openapi3.Operation) (req requirement, declared bool) {
+	role, hasRole := op.Extensions["x-atlas-role"].(string)
+	public := op.Security != nil && len(*op.Security) == 0
+	feature, _ := op.Extensions["x-atlas-feature"].(string)
+	return requirement{public: public, role: roleFor(role), feature: feature}, public || hasRole
 }
 
 func roleFor(name string) access.Role {

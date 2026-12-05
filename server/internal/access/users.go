@@ -40,11 +40,8 @@ func (s *Service) GetUser(ctx context.Context, p Principal, id uuid.UUID) (User,
 
 // ListUsers returns one page of accounts in id order, and the cursor of the next page ("" on the last one).
 func (s *Service) ListUsers(ctx context.Context, p Principal, page Page) ([]User, uuid.UUID, error) {
-	var users []User
-	err := s.DB.InTenantTx(ctx, p.TenantID, func(tx pgx.Tx) error {
-		var txErr error
-		users, txErr = s.usersAfter(ctx, tx, page)
-		return txErr
+	users, err := db.Load(ctx, s.DB.Tenant(p.TenantID), func(tx pgx.Tx) ([]User, error) {
+		return s.usersAfter(ctx, tx, page)
 	})
 	if err != nil {
 		return nil, uuid.Nil, err

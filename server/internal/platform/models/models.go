@@ -98,16 +98,24 @@ func streamMultipart(up Upload) (io.Reader, string) {
 
 func writeMultipart(mw *multipart.Writer, up Upload) error {
 	for name, values := range up.Fields {
-		for _, v := range values {
-			if err := mw.WriteField(name, v); err != nil {
-				return err
-			}
+		if err := writeField(mw, name, values); err != nil {
+			return err
 		}
 	}
 	if err := copyFilePart(mw, up); err != nil {
 		return err
 	}
 	return mw.Close()
+}
+
+// writeField writes a form field once per value.
+func writeField(mw *multipart.Writer, name string, values []string) error {
+	for _, v := range values {
+		if err := mw.WriteField(name, v); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func copyFilePart(mw *multipart.Writer, up Upload) error {

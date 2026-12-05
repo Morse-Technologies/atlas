@@ -97,24 +97,16 @@ func (s *Service) OrgName(ctx context.Context, p Principal) (string, error) {
 
 // Settings returns the organization's settings.
 func (s *Service) Settings(ctx context.Context, p Principal) (Settings, error) {
-	var out Settings
-	err := s.DB.InTenantTx(ctx, p.TenantID, func(tx pgx.Tx) error {
-		var loadErr error
-		out, loadErr = LoadSettings(ctx, tx)
-		return loadErr
+	return db.Load(ctx, s.DB.Tenant(p.TenantID), func(tx pgx.Tx) (Settings, error) {
+		return LoadSettings(ctx, tx)
 	})
-	return out, err
 }
 
 // UpdateSettings applies a patch and records which settings changed (names only) in the audit log.
 func (s *Service) UpdateSettings(ctx context.Context, p Principal, patch SettingsPatch) (Settings, error) {
-	var out Settings
-	err := s.DB.InTenantTx(ctx, p.TenantID, func(tx pgx.Tx) error {
-		var saveErr error
-		out, saveErr = s.saveSettings(ctx, tx, scopedPatch{by: p.UserID, patch: patch})
-		return saveErr
+	return db.Load(ctx, s.DB.Tenant(p.TenantID), func(tx pgx.Tx) (Settings, error) {
+		return s.saveSettings(ctx, tx, scopedPatch{by: p.UserID, patch: patch})
 	})
-	return out, err
 }
 
 type scopedPatch struct {
