@@ -10,7 +10,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/morse/atlas/server/internal/access"
-	"github.com/morse/atlas/server/internal/platform/db"
 	"github.com/morse/atlas/server/internal/platform/models/tei"
 	"github.com/morse/atlas/server/internal/search/searchdb"
 )
@@ -73,7 +72,7 @@ func (s *Service) gather(ctx context.Context, l lookup, clock *stageClock) ([]ca
 
 func (s *Service) allowedSets(ctx context.Context, who Actor) ([]uuid.UUID, error) {
 	var sets []uuid.UUID
-	err := s.DB.InScopeTx(ctx, db.Scope{Tenant: who.TenantID, User: who.UserID}, func(tx pgx.Tx) error {
+	err := s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
 		var setErr error
 		sets, setErr = access.AllowedACLSets(ctx, tx, who.UserID)
 		return setErr
@@ -103,14 +102,14 @@ func (s *Service) searchBoth(ctx context.Context, l lookup) (lexical, vector []u
 
 func (s *Service) searchWords(ctx context.Context, l lookup) ([]uuid.UUID, error) {
 	clock := newStageClock()
-	query := lexicalQuery(l.question, s.commonLexemes(ctx, db.Scope{Tenant: l.who.TenantID, User: l.who.UserID}))
+	query := lexicalQuery(l.question, s.commonLexemes(ctx, l.who.scope()))
 	if query == "" {
 		return nil, nil
 	}
 	clock.lap("terms")
 	defer func() { clock.lap("query"); clock.logAs(ctx, "word search", 0) }()
 	var ids []uuid.UUID
-	err := s.DB.InScopeTx(ctx, db.Scope{Tenant: l.who.TenantID, User: l.who.UserID}, func(tx pgx.Tx) error {
+	err := s.DB.InScopeTx(ctx, l.who.scope(), func(tx pgx.Tx) error {
 		var queryErr error
 		ids, queryErr = wordMatches(ctx, tx, wordQuery{terms: query, acl: l.acl})
 		return queryErr
@@ -143,7 +142,7 @@ func (s *Service) searchVectors(ctx context.Context, l lookup) ([]uuid.UUID, err
 // nearest asks the HNSW index for the closest passages the person may read.
 func (s *Service) nearest(ctx context.Context, l lookup, vector string) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
-	err := s.DB.InScopeTx(ctx, db.Scope{Tenant: l.who.TenantID, User: l.who.UserID}, func(tx pgx.Tx) error {
+	err := s.DB.InScopeTx(ctx, l.who.scope(), func(tx pgx.Tx) error {
 		q := searchdb.New(tx)
 		if err := q.UseIterativeVectorScan(ctx); err != nil {
 			return err
@@ -172,7 +171,7 @@ func (s *Service) load(ctx context.Context, who Actor, merged []fused) ([]candid
 
 func (s *Service) readPassages(ctx context.Context, who Actor, ids []uuid.UUID) ([]searchdb.GetCandidateChunksRow, error) {
 	var rows []searchdb.GetCandidateChunksRow
-	err := s.DB.InScopeTx(ctx, db.Scope{Tenant: who.TenantID, User: who.UserID}, func(tx pgx.Tx) error {
+	err := s.DB.InScopeTx(ctx, who.scope(), func(tx pgx.Tx) error {
 		var getErr error
 		rows, getErr = searchdb.New(tx).GetCandidateChunks(ctx, ids)
 		return getErr

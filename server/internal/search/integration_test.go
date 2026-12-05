@@ -462,3 +462,30 @@ func TestEnglishStemsMatch(t *testing.T) {
 		t.Fatalf("with English the stems found %v, want %s", got, passage)
 	}
 }
+
+func TestAStoredAnswerStopsQuotingADocumentThePersonMayNoLongerRead(t *testing.T) {
+	for name, withdraw := range map[string]string{
+		"restricted": `UPDATE documents.documents SET acl_set_id = $1`,
+		"deleted":    `UPDATE documents.documents SET deleted_at = now(), acl_set_id = $1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, Config{Reranker: fixedReranker(0.9), LLM: &scriptedLLM{pieces: []string{"Forty [1]."}}})
+			w.chunk("PNT-014", "Tightening torque of the spindle is 40 Nm", w.acl, true)
+			sink := &recordingSink{}
+			if err := w.svc.Ask(w.ctx, Question{Who: w.who, Text: "tightening torque?"}, sink); err != nil {
+				t.Fatal(err)
+			}
+			set := w.acl
+			if name == "restricted" {
+				set = w.restrictedSet(uuid.New())
+			}
+			w.exec(func(tx pgx.Tx) error { _, err := tx.Exec(w.ctx, withdraw, set); return err })
+
+			_, answers, err := w.svc.Thread(w.ctx, w.who, sink.done.ConversationID)
+			list, _, listErr := w.svc.Conversations(w.ctx, w.who, ConversationPage{Size: 10})
+			if err != nil || listErr != nil || len(answers[0].Citations) != 0 || len(list[0].Sources) != 0 {
+				t.Fatalf("citations %+v, sources %v (%v, %v); want none", answers[0].Citations, list[0].Sources, err, listErr)
+			}
+		})
+	}
+}

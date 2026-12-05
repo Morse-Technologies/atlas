@@ -59,10 +59,15 @@ SELECT EXISTS (SELECT 1 FROM chain WHERE chain.id = @user_id::uuid) AS found;
 DELETE FROM access.users WHERE id = @id;
 
 -- name: RecordFailedLogin :exec
+-- A lock in force is neither counted nor lengthened, or anyone could keep an account locked for good.
+-- Once it has ended the count starts again.
 UPDATE access.users
-SET failed_logins = failed_logins + 1,
-    locked_until = CASE WHEN failed_logins + 1 >= @max_failures THEN @locked_until::timestamptz ELSE locked_until END
-WHERE id = @id;
+SET failed_logins = CASE WHEN locked_until <= @now::timestamptz THEN 1 ELSE failed_logins + 1 END,
+    locked_until = CASE
+      WHEN locked_until <= @now::timestamptz THEN NULL
+      WHEN failed_logins + 1 >= @max_failures THEN @locked_until::timestamptz
+    END
+WHERE id = @id AND (locked_until IS NULL OR locked_until <= @now::timestamptz);
 
 -- name: RecordLogin :exec
 UPDATE access.users SET failed_logins = 0, locked_until = NULL, last_active_at = @now WHERE id = @id;
@@ -77,7 +82,7 @@ SELECT * FROM access.login_challenges WHERE token_hash = @token_hash AND expires
 -- name: BumpChallengeAttempts :one
 UPDATE access.login_challenges SET attempts = attempts + 1 WHERE id = @id RETURNING attempts;
 
--- name: DeleteChallenge :exec
+-- name: DeleteChallenge :execrows
 DELETE FROM access.login_challenges WHERE id = @id;
 
 -- name: CreateSession :exec

@@ -23,7 +23,7 @@ const (
 	touchEvery = time.Minute
 )
 
-// openSession ends the challenge and starts a session for user.
+// openSession starts a session for user.
 func (s *Service) openSession(ctx context.Context, q *accessdb.Queries, user accessdb.AccessUser) (SessionTicket, error) {
 	secret, hash, err := newToken()
 	if err != nil {

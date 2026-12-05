@@ -173,13 +173,16 @@ func (q *Queries) DeleteACLSet(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const deleteChallenge = `-- name: DeleteChallenge :exec
+const deleteChallenge = `-- name: DeleteChallenge :execrows
 DELETE FROM access.login_challenges WHERE id = $1
 `
 
-func (q *Queries) DeleteChallenge(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteChallenge, id)
-	return err
+func (q *Queries) DeleteChallenge(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteChallenge, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteChallengesOf = `-- name: DeleteChallengesOf :exec
@@ -630,19 +633,30 @@ func (q *Queries) LockSetup(ctx context.Context, key int64) error {
 
 const recordFailedLogin = `-- name: RecordFailedLogin :exec
 UPDATE access.users
-SET failed_logins = failed_logins + 1,
-    locked_until = CASE WHEN failed_logins + 1 >= $1 THEN $2::timestamptz ELSE locked_until END
-WHERE id = $3
+SET failed_logins = CASE WHEN locked_until <= $1::timestamptz THEN 1 ELSE failed_logins + 1 END,
+    locked_until = CASE
+      WHEN locked_until <= $1::timestamptz THEN NULL
+      WHEN failed_logins + 1 >= $2 THEN $3::timestamptz
+    END
+WHERE id = $4 AND (locked_until IS NULL OR locked_until <= $1::timestamptz)
 `
 
 type RecordFailedLoginParams struct {
+	Now         time.Time
 	MaxFailures int32
 	LockedUntil time.Time
 	ID          uuid.UUID
 }
 
+// A lock in force is neither counted nor lengthened, or anyone could keep an account locked for good.
+// Once it has ended the count starts again.
 func (q *Queries) RecordFailedLogin(ctx context.Context, arg RecordFailedLoginParams) error {
-	_, err := q.db.Exec(ctx, recordFailedLogin, arg.MaxFailures, arg.LockedUntil, arg.ID)
+	_, err := q.db.Exec(ctx, recordFailedLogin,
+		arg.Now,
+		arg.MaxFailures,
+		arg.LockedUntil,
+		arg.ID,
+	)
 	return err
 }
 

@@ -28,6 +28,9 @@ type Actor struct {
 	UserID   uuid.UUID
 }
 
+// scope is what row-level security lets this person read.
+func (a Actor) scope() db.Scope { return db.Scope{Tenant: a.TenantID, User: a.UserID} }
+
 // Question is what a person asks. ConversationID is uuid.Nil to start a new conversation.
 type Question struct {
 	Who            Actor

@@ -87,7 +87,7 @@ func usable(user accessdb.AccessUser, now time.Time) bool {
 // recordFailure counts a failed attempt (locking the account at the limit) and leaves a trace in the audit log.
 func (s *Service) recordFailure(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	err := accessdb.New(tx).RecordFailedLogin(ctx, accessdb.RecordFailedLoginParams{
-		ID: userID, MaxFailures: maxFailedLogins, LockedUntil: s.Now().Add(lockDuration)})
+		ID: userID, Now: s.Now(), MaxFailures: maxFailedLogins, LockedUntil: s.Now().Add(lockDuration)})
 	if err != nil {
 		return fmt.Errorf("record failed login: %w", err)
 	}
@@ -162,12 +162,34 @@ func (s *Service) completeChallenge(ctx context.Context, tx pgx.Tx, a attempt) (
 	if err != nil || !ok {
 		return SessionTicket{}, false, err
 	}
-	ticket, err := s.openSession(ctx, q, user)
-	if err != nil {
-		return SessionTicket{}, false, err
+	ticket, err := s.signIn(ctx, a.withUser(user))
+	return ticket, err == nil, err
+}
+
+// signIn turns a passed challenge into a session and leaves a trace in the audit log.
+func (s *Service) signIn(ctx context.Context, a attempt) (SessionTicket, error) {
+	q := accessdb.New(a.tx)
+	if err := spendChallenge(ctx, q, a.challenge.ID); err != nil {
+		return SessionTicket{}, err
 	}
-	entry := audit.Entry{At: s.Now(), Actor: user.ID, Action: "user.login", Subject: userSubject(user.ID)}
-	return ticket, true, audit.Record(ctx, tx, entry)
+	ticket, err := s.openSession(ctx, q, a.user)
+	if err != nil {
+		return SessionTicket{}, err
+	}
+	entry := audit.Entry{At: s.Now(), Actor: a.user.ID, Action: "user.login", Subject: userSubject(a.user.ID)}
+	return ticket, audit.Record(ctx, a.tx, entry)
+}
+
+// spendChallenge makes a challenge good for one session: of two requests that race, only one removes it.
+func spendChallenge(ctx context.Context, q *accessdb.Queries, id uuid.UUID) error {
+	removed, err := q.DeleteChallenge(ctx, id)
+	if err != nil {
+		return fmt.Errorf("spend challenge: %w", err)
+	}
+	if removed == 0 {
+		return errBadCredentials
+	}
+	return nil
 }
 
 // secondFactorPassed counts the attempt before checking it, so guessing codes is bounded.
@@ -177,6 +199,9 @@ func (s *Service) secondFactorPassed(ctx context.Context, a attempt) (bool, erro
 		return true, nil
 	}
 	attempts, err := q.BumpChallengeAttempts(ctx, a.challenge.ID)
+	if errors.Is(err, pgx.ErrNoRows) { // spent by a request that got there first
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("bump attempts: %w", err)
 	}
