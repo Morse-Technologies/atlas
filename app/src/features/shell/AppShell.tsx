@@ -21,6 +21,7 @@ import { useAccountMenu } from "./AccountMenu";
 import { RenewalBanner } from "./RenewalBanner";
 import Link from "next/link";
 import { reduced } from "@/lib/motion";
+import { bySeverity } from "@/lib/severity";
 
 const titles: Record<string, string> = {
   dashboard: "Dashboard", ask: "Assistant", documents: "Documents", alerts: "Alerts", map: "Map",
@@ -38,7 +39,7 @@ const HINTS: Record<string, string[]> = Object.fromEntries(Object.entries(JUMPS)
 /** Mounted only once the pointer rests on Alerts, so the documents it names are not read on every screen. */
 function AlertsPeek({ alerts }: { alerts: Alert[] }) {
   const { data: docs = [] } = useDocuments({});
-  const open = alerts.filter((a) => a.status === "open").sort((a, b) => ["high", "medium", "low"].indexOf(a.severity) - ["high", "medium", "low"].indexOf(b.severity));
+  const open = alerts.filter((a) => a.status === "open").sort(bySeverity);
   return (
     <div>
       <div className="flex items-baseline justify-between px-1 pb-2">

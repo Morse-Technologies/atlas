@@ -13,13 +13,15 @@ export const fmtTime = (iso: string) => time.format(new Date(iso));
 export const fmtWhen = (iso: string) => `${fmtDate(iso)}, ${fmtTime(iso)}`;
 export const fmtWeekday = (iso: string) => weekday.format(new Date(iso));
 export const fmtNum = (n: number) => num.format(n);
+export const MS_PER_MINUTE = 60_000;
+export const MS_PER_DAY = 86_400_000;
 export const fmtSeconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /** Time in words for recency: "just now", "4 min ago", "Yesterday", "6 days ago". */
 export function fmtAgo(iso: string | null): string {
   if (!iso) return "never";
   const diff = clockNow().getTime() - new Date(iso).getTime();
-  const min = Math.round(diff / 60_000);
+  const min = Math.round(diff / MS_PER_MINUTE);
   if (min < 1) return "just now";
   if (min < 60) return `${min} min ago`;
   const h = Math.round(min / 60);
@@ -29,8 +31,6 @@ export function fmtAgo(iso: string | null): string {
   if (d < 30) return `${d} days ago`;
   return fmtDate(iso);
 }
-
-const MS_PER_DAY = 86_400_000;
 
 /** Whole days from today to a date (negative = in the past). */
 export const daysUntil = (isoDate: string) =>

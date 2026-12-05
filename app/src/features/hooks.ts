@@ -3,11 +3,12 @@
 // Reads are stale-while-revalidate (cached data shows at once, refetches quietly); writes are optimistic,
 // carry an idempotency key (retries reuse it), and confirm with a toast that can undo.
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "ravennight/src/components/molecules/shared/toast";
 import { canOpenScreen, hasAnyRole } from "@/features/shell/screenAccess";
 import { api } from "@/lib/api";
-import type { Answer, Citation, Document, DocumentFilter, IngestionRun, MetadataPatch, NewSource, Page, PasswordChange, Person, Placement, ProFeature, Role, Settings, SettingsPatch, Source, SourceAccessInput } from "@/lib/api";
+import { QUERY_FRESH_MS } from "@/lib/queryTimes";
+import type { Document, DocumentFilter, IngestionRun, MetadataPatch, NewSource, Page, PasswordChange, Person, PersonName, Placement, ProFeature, Role, Settings, SettingsPatch, Source, SourceAccessInput } from "@/lib/api";
 
 /** A list read page by page: `rows` is every row loaded so far, and `fetchNextPage` loads the next 50. */
 export function useRows<T>(queryKey: unknown[], read: (cursor?: string) => Promise<Page<T>>, enabled = true) {
@@ -62,13 +63,14 @@ export function useFeature(feature: ProFeature) {
   const { data, isPending } = useLicense();
   return { enabled: !!data?.features.includes(feature), isPending, organization: data?.organization };
 }
-/** Only administrators may read the sources; everyone else gets a 403 if the screen asks. */
-export const useIsAdmin = () => !!useMe().data?.roles.includes("admin");
-/** Editing metadata and uploading files need editor_metadata; an administrator may do anything but read the audit log. */
-export function useCanEditMetadata() {
-  const roles = useMe().data?.roles ?? [];
-  return roles.includes("editor_metadata") || roles.includes("admin");
+/** Whether the signed-in person holds one of these roles; false while they load. */
+export function useHasAnyRole(...needed: Role[]) {
+  return hasAnyRole(useMe().data?.roles ?? NO_ROLES, needed);
 }
+/** Only administrators may read the sources; everyone else gets a 403 if the screen asks. */
+export const useIsAdmin = () => useHasAnyRole("admin");
+/** Editing metadata and uploading files need editor_metadata; an administrator may do anything but read the audit log. */
+export const useCanEditMetadata = () => useHasAnyRole("editor_metadata", "admin");
 /** Whether the signed-in person may open a screen; while they load, only the screens open to all. */
 export function useCanOpenScreen() {
   const roles = useMe().data?.roles;
@@ -80,6 +82,11 @@ const PEOPLE_FRESH_MS = 5 * 60_000;
 // shortcut: loads every row, for the screens that look people up by id; replace with per-id fetches if lists pass a few thousand.
 export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: api.people, staleTime: PEOPLE_FRESH_MS });
 export const usePeopleNames = () => useQuery({ queryKey: ["people", "names"], queryFn: api.peopleNames, staleTime: PEOPLE_FRESH_MS });
+/** The same names, looked up by id. */
+export function usePeopleMap() {
+  const { data } = usePeopleNames();
+  return useMemo(() => new Map<string, PersonName>((data ?? []).map((p) => [p.id, p])), [data]);
+}
 export const usePeoplePages = () => useRows(["people", "pages"], (cursor) => api.peoplePage(cursor));
 export function useUpdateRoles() {
   const qc = useQueryClient();
@@ -134,46 +141,6 @@ export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: api
 export const useConversations = () => useQuery({ queryKey: ["conversations"], queryFn: api.conversations });
 export const useConversation = (id: string) =>
   useQuery({ queryKey: ["conversation", id], queryFn: () => api.conversation(id), enabled: !!id });
-
-type AskState =
-  | { status: "idle" }
-  | { status: "streaming"; question: string; text: string; citations: Citation[]; notes: string[] }
-  | { status: "done"; answer: Answer }
-  | { status: "error"; question: string; message: string };
-
-/** Streams an answer from AtlasApi.ask: server-sent events from /api/v1/ask, or the demo stream. */
-export function useAskStream() {
-  const [state, setState] = useState<AskState>({ status: "idle" });
-  const qc = useQueryClient();
-  const controller = useRef<AbortController | null>(null);
-  const ask = useCallback(
-    async (question: string, opts: { conversationId?: string } = {}) => {
-      const mine = new AbortController();
-      controller.current = mine;
-      setState({ status: "streaming", question, text: "", citations: [], notes: [] });
-      try {
-        for await (const ev of api.ask(question, { ...opts, signal: mine.signal })) {
-          if (mine.signal.aborted) return null;
-          if (ev.type === "meta") setState((s) => (s.status === "streaming" ? { ...s, citations: ev.citations, notes: ev.notes } : s));
-          if (ev.type === "token") setState((s) => (s.status === "streaming" ? { ...s, text: s.text + ev.t } : s));
-          if (ev.type === "error") throw new Error(ev.message);
-          if (ev.type === "done") {
-            setState({ status: "done", answer: ev.answer });
-            qc.invalidateQueries({ queryKey: ["conversations"] });
-            return ev.answer;
-          }
-        }
-      } catch (e) {
-        if (mine.signal.aborted) return null; // the person stopped it: that is not an error to show
-        setState({ status: "error", question, message: e instanceof Error ? e.message : "The model didn't respond." });
-      }
-      return null;
-    },
-    [qc],
-  );
-  const reset = useCallback(() => { controller.current?.abort(); setState({ status: "idle" }); }, []);
-  return { state, ask, reset };
-}
 
 export function useFeedback() {
   return useMutation({
@@ -265,46 +232,79 @@ export function useSources(enabled = true) {
 export const useRuns = () => useQuery({ queryKey: ["runs"], queryFn: api.runs, refetchInterval: (q) => refreshEvery(q.state.data) });
 export const useQuarantine = () => useQuery({ queryKey: ["quarantine"], queryFn: api.quarantine });
 export function useSourceActions() {
-  const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: ["sources"] });
   return {
-    sync: useMutation({ mutationFn: ({ id, key }: { id: string; key: string }) => api.syncSource(id, key),
-      onSuccess: () => { done(); qc.invalidateQueries({ queryKey: ["runs"] }); toast.success("Scan requested", { description: "New and changed files show up on this screen as they are read." }); },
-      onError: () => toast.error("Couldn't start the sync. Try again."),
-    }),
-    pause: useMutation({
-      mutationFn: ({ id, paused, key }: { id: string; paused: boolean; key: string }) => api.setSourcePaused(id, paused, key),
-      onMutate: ({ id, paused }) => patchList<Source>(qc, ["sources"], { id, patch: { status: paused ? "paused" : "active" } }),
-      onError: (_e, _v, rollback) => rollback?.(),
-      onSettled: done,
-    }),
-    create: useMutation({
-      mutationFn: ({ input, key }: { input: NewSource; key: string }) => api.createSource(input, key),
-      onSuccess: () => { done(); qc.invalidateQueries({ queryKey: ["runs"] }); },
-    }),
-    remove: useMutation({
-      mutationFn: ({ id, key }: { id: string; key: string }) => api.removeSource(id, key),
-      onSuccess: () => { done(); ["documents", "runs", "graph"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); },
-      onError: (e: Error) => toast.error(e.message),
-    }),
-    access: useMutation({
-      mutationFn: ({ id, input, key }: { id: string; input: SourceAccessInput; key: string }) => api.setSourceAccess(id, input, key),
-      onSuccess: () => { done(); toast.success("Access saved", { description: "Documents are hidden or shown to people straight away." }); },
-      onError: (e: Error) => toast.error(e.message),
-    }),
-    retry: useMutation({
-      mutationFn: ({ id, key }: { id: string; key: string }) => api.retryQuarantine(id, key),
-      onSuccess: () => { qc.invalidateQueries({ queryKey: ["quarantine"] }); toast.success("Queued for another try"); },
-      onError: () => toast.error("Couldn't queue the file. Try again."),
-    }),
+    sync: useSyncSource(),
+    pause: usePauseSource(),
+    create: useCreateSource(),
+    remove: useRemoveSource(),
+    access: useSetSourceAccess(),
+    retry: useRetryFile(),
   };
+}
+
+/** Marks the cached lists as old, so the screens showing them read again. */
+function useRefresh(...keys: string[]) {
+  const qc = useQueryClient();
+  return () => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+}
+
+function useSyncSource() {
+  const refresh = useRefresh("sources", "runs");
+  return useMutation({
+    mutationFn: ({ id, key }: { id: string; key: string }) => api.syncSource(id, key),
+    onSuccess: () => { refresh(); toast.success("Scan requested", { description: "New and changed files show up on this screen as they are read." }); },
+    onError: () => toast.error("Couldn't start the sync. Try again."),
+  });
+}
+
+function usePauseSource() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, paused, key }: { id: string; paused: boolean; key: string }) => api.setSourcePaused(id, paused, key),
+    onMutate: ({ id, paused }) => patchList<Source>(qc, ["sources"], { id, patch: { status: paused ? "paused" : "active" } }),
+    onError: (_e, _v, rollback) => rollback?.(),
+    onSettled: useRefresh("sources"),
+  });
+}
+
+function useCreateSource() {
+  return useMutation({
+    mutationFn: ({ input, key }: { input: NewSource; key: string }) => api.createSource(input, key),
+    onSuccess: useRefresh("sources", "runs"),
+  });
+}
+
+function useRemoveSource() {
+  return useMutation({
+    mutationFn: ({ id, key }: { id: string; key: string }) => api.removeSource(id, key),
+    onSuccess: useRefresh("sources", "documents", "runs", "graph"),
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+function useSetSourceAccess() {
+  const refresh = useRefresh("sources");
+  return useMutation({
+    mutationFn: ({ id, input, key }: { id: string; input: SourceAccessInput; key: string }) => api.setSourceAccess(id, input, key),
+    onSuccess: () => { refresh(); toast.success("Access saved", { description: "Documents are hidden or shown to people straight away." }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+function useRetryFile() {
+  const refresh = useRefresh("quarantine");
+  return useMutation({
+    mutationFn: ({ id, key }: { id: string; key: string }) => api.retryQuarantine(id, key),
+    onSuccess: () => { refresh(); toast.success("Queued for another try"); },
+    onError: () => toast.error("Couldn't queue the file. Try again."),
+  });
 }
 
 /* quality */
 export function useAlerts() {
   const { enabled } = useFeature("alerts");
   const canOpen = useCanOpenScreen()("/alerts");
-  return useQuery({ queryKey: ["alerts"], queryFn: api.alerts, refetchInterval: 60_000, enabled: enabled && canOpen });
+  return useQuery({ queryKey: ["alerts"], queryFn: api.alerts, refetchInterval: IDLE_REFRESH_MS, enabled: enabled && canOpen });
 }
 /* settings */
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings });
@@ -328,23 +328,31 @@ const PREFETCH_ROLES: Readonly<Record<string, readonly Role[]>> = {
   alerts: ["curator", "admin"], sources: ["admin"], runs: ["admin"], quarantine: ["admin"], people: ["admin"], settings: ["admin"],
 };
 
+type Prefetch = readonly [key: unknown[], read: () => Promise<unknown>];
+
+/** What each screen reads when it opens. */
+const screenReads = (): Readonly<Record<string, readonly Prefetch[]>> => ({
+  "/dashboard": [[["overview"], api.overview], [["alerts"], api.alerts], [["sources"], api.sources]],
+  "/ask": [[["conversations"], api.conversations]],
+  "/documents": [[["documents", {}], () => api.documents({})], [["people", "names"], api.peopleNames]],
+  "/alerts": [[["alerts"], api.alerts]],
+  "/map": [[["graph"], api.graph]],
+  "/sources": [[["sources"], api.sources], [["runs"], api.runs], [["quarantine"], api.quarantine]],
+  "/users": [[["people"], api.people]],
+  "/settings": [[["settings"], api.settings], [["license"], api.license]],
+});
+
+const mayPrefetch = (roles: readonly Role[], key: unknown[]) => {
+  const needed = PREFETCH_ROLES[key.join()];
+  return !needed || hasAnyRole(roles, needed);
+};
+
 /** Warm the cache for a screen before it is opened (hover or focus on its link); only what the person's role can read. */
 export function usePrefetchScreen() {
   const qc = useQueryClient();
   const roles = useMe().data?.roles ?? NO_ROLES;
   return useCallback((href: string) => {
-    const q: Record<string, [unknown[], () => Promise<unknown>][]> = {
-      "/dashboard": [[["overview"], api.overview], [["alerts"], api.alerts], [["sources"], api.sources]],
-      "/ask": [[["conversations"], api.conversations]],
-      "/documents": [[["documents", {}], () => api.documents({})], [["people", "names"], api.peopleNames]],
-      "/alerts": [[["alerts"], api.alerts]],
-      "/map": [[["graph"], api.graph]],
-      "/sources": [[["sources"], api.sources], [["runs"], api.runs], [["quarantine"], api.quarantine]],
-      "/users": [[["people"], api.people]],
-      "/settings": [[["settings"], api.settings], [["license"], api.license]],
-    };
-    const mayRead = (key: unknown[]) => { const needed = PREFETCH_ROLES[key.join()]; return !needed || hasAnyRole(roles, needed); };
-    const readable = (q[href] ?? []).filter(([queryKey]) => mayRead(queryKey));
-    readable.forEach(([queryKey, queryFn]) => qc.prefetchQuery({ queryKey, queryFn, staleTime: 30_000 }));
+    const readable = (screenReads()[href] ?? []).filter(([key]) => mayPrefetch(roles, key));
+    readable.forEach(([queryKey, queryFn]) => qc.prefetchQuery({ queryKey, queryFn, staleTime: QUERY_FRESH_MS }));
   }, [qc, roles]);
 }

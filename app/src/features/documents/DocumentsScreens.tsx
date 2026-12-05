@@ -3,9 +3,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, FileX } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useConversation, useDocument, useDocuments, useDocumentsPages, useIsAdmin, useOverview, usePeopleNames, useRelated, useSources, useSettled } from "@/features/hooks";
-import type { BandKind, DocStatus, Document, DocumentFilter, PersonName } from "@/lib/api/types";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { useConversation, useDocument, useDocuments, useDocumentsPages, useIsAdmin, useOverview, usePeopleMap, usePeopleNames, useRelated, useSettled, useSources } from "@/features/hooks";
+import type { BandKind, DocStatus, Document, DocumentFilter } from "@/lib/api/types";
 import { demo } from "@/lib/demo";
 import { CiteMark, Input, Reveal, Select, Skeleton, bandLabel, buttonStyles } from "@/ui/atoms";
 import { Disclosure, ErrorState, LoadMore, LoadingRows, PageHeader, Segmented, docLabel, isOverdue, revOf } from "@/ui/cells";
@@ -20,11 +20,6 @@ const PdfViewer = dynamic(() => import("@/ui/organisms/PdfViewer"), {
   ssr: false,
   loading: () => <div className="flex-1 bg-raised p-6"><Skeleton className="mx-auto aspect-[1/1.414] w-full max-w-[900px]" /></div>,
 });
-
-const usePeopleMap = () => {
-  const { data } = usePeopleNames();
-  return useMemo(() => new Map<string, PersonName>((data ?? []).map((p) => [p.id, p])), [data]);
-};
 
 /** Owners show as names; when the names fail to load, say so instead of leaving the owners blank. */
 function PeopleNamesError() {
