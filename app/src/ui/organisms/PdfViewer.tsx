@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Document as PdfDocument, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/TextLayer.css";
 import { Skeleton } from "@/ui/atoms";
@@ -26,17 +26,25 @@ export default function PdfViewer({ src, initialPage = 1, highlight }: { src: st
       <PdfToolbar page={page} pages={pages} onPage={setPage} zoom={zoom} onZoom={setZoom} citedPage={highlight?.page} />
       <div ref={pane} tabIndex={0} role="region" aria-label="Document pages" className="min-h-0 flex-1 overflow-auto bg-raised px-6 py-6">
         {width > 0 && (
-          <PdfDocument
-            file={src}
-            onLoadSuccess={({ numPages }) => setPages(numPages)}
-            loading={<Skeleton className="mx-auto aspect-[1/1.414] w-full max-w-[900px]" />}
-            error={<p className="text-body text-negative">This file couldn&apos;t be opened. The original is still in its source folder.</p>}
-          >
+          <PdfFile src={src} onPages={setPages}>
             {/* narrow: the page is panned, so no text layer (it would sit under the screen edge) */}
             <MarkedPage page={page} width={Math.max(width * zoom, MIN_RENDER_PX)} textLayer={!narrow} highlight={highlight} pane={pane} />
-          </PdfDocument>
+          </PdfFile>
         )}
       </div>
     </div>
+  );
+}
+
+function PdfFile({ src, onPages, children }: { src: string; onPages: (pages: number) => void; children: ReactNode }) {
+  return (
+    <PdfDocument
+      file={src}
+      onLoadSuccess={({ numPages }) => onPages(numPages)}
+      loading={<Skeleton className="mx-auto aspect-[1/1.414] w-full max-w-[900px]" />}
+      error={<p className="text-body text-negative">This file couldn&apos;t be opened. The original is still in its source folder.</p>}
+    >
+      {children}
+    </PdfDocument>
   );
 }

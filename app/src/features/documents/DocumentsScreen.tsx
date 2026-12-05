@@ -144,11 +144,7 @@ export function DocumentsScreen() {
     <Canvas>
       <PageHeader title="Documents" subline={subline} />
       <div className="mt-6 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <SearchFields {...search.fields} />
-          <Segmented label="View" value={view.layout} onChange={view.changeView} className="max-w-full overflow-x-auto sm:ml-auto" options={[...LAYOUTS]} />
-        </div>
-        {view.layout !== "overview" && <KindTabs value={view.kind} onChange={(kind) => view.go({ kind })} total={total} focusWantedRef={view.focusTabsRef} />}
+        <Filters search={search} view={view} total={total} />
       </div>
       <div className="mt-6">
         <PeopleNamesError />
@@ -158,5 +154,19 @@ export function DocumentsScreen() {
         </OpensFrom>
       </div>
     </Canvas>
+  );
+}
+
+type FiltersProps = { search: ReturnType<typeof useSearch>; view: ReturnType<typeof useViewSwitch>; total: ReturnType<typeof useDocumentsSummary>["total"] };
+
+function Filters({ search, view, total }: FiltersProps) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchFields {...search.fields} />
+        <Segmented label="View" value={view.layout} onChange={view.changeView} className="max-w-full overflow-x-auto sm:ml-auto" options={[...LAYOUTS]} />
+      </div>
+      {view.layout !== "overview" && <KindTabs value={view.kind} onChange={(kind) => view.go({ kind })} total={total} focusWantedRef={view.focusTabsRef} />}
+    </>
   );
 }

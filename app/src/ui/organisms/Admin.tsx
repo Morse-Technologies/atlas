@@ -32,15 +32,22 @@ function AuditRow({ event, people, docs }: EventProps) {
   return (
     <li>
       <Disclosure title={line}>
-        <div className="flex flex-col items-start gap-2 md:pl-[68px]">
-          <p className="max-w-[80ch] break-words"><WithDocChips text={detail} docs={docs} /></p>
-          <p className="text-small break-all text-muted num">Event {event.id} · {event.subject}</p>
-          <Button variant="outline" onClick={() => void copyText(event.hash).then((done) => toast(done ? "Hash copied" : "Couldn't copy the hash."))} aria-label={`Copy hash of event ${event.id}`}>
-            <Copy />{event.hash.slice(0, 8)}…
-          </Button>
-        </div>
+        <AuditDetails event={event} detail={detail} docs={docs} />
       </Disclosure>
     </li>
+  );
+}
+
+function AuditDetails({ event, detail, docs }: Pick<EventProps, "event" | "docs"> & { detail: string }) {
+  const copyHash = () => void copyText(event.hash).then((done) => toast(done ? "Hash copied" : "Couldn't copy the hash."));
+  return (
+    <div className="flex flex-col items-start gap-2 md:pl-[68px]">
+      <p className="max-w-[80ch] break-words"><WithDocChips text={detail} docs={docs} /></p>
+      <p className="text-small break-all text-muted num">Event {event.id} · {event.subject}</p>
+      <Button variant="outline" onClick={copyHash} aria-label={`Copy hash of event ${event.id}`}>
+        <Copy />{event.hash.slice(0, 8)}…
+      </Button>
+    </div>
   );
 }
 

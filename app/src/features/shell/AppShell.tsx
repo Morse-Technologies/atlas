@@ -36,6 +36,15 @@ function useShell() {
   return { theme, nav, palette, setPalette, more, setMore };
 }
 
+/** The screen under the bars; a new key per section plays the page transition. */
+function ScreenArea({ children }: { children: ReactNode }) {
+  return (
+    <ViewTransition enter="page-enter" exit="page-exit" default="none">
+      <div className="flex min-h-0 flex-1 flex-col"><RenewalBanner />{children}</div>
+    </ViewTransition>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const me = useSignedIn();
@@ -50,9 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       topbar={<ShellTopBar orgName={orgName} section={SCREEN_TITLES[root] ?? ""} onSearch={() => shell.setPalette(true)} />}
       bottomBar={<BottomBar items={screens.all.slice(0, BOTTOM_BAR_ITEMS)} pathname={pathname} onMore={() => shell.setMore(true)} />}
     >
-      <ViewTransition key={root} enter="page-enter" exit="page-exit" default="none">
-        <div className="flex min-h-0 flex-1 flex-col"><RenewalBanner />{children}</div>
-      </ViewTransition>
+      <ScreenArea key={root}>{children}</ScreenArea>
       <ShellPalette open={shell.palette} onOpenChange={shell.setPalette} screens={screens.all} nav={shell.nav} theme={shell.theme} />
       {account.sheet}
       <MoreSheet open={shell.more} onOpenChange={shell.setMore} orgName={orgName} pathname={pathname} screens={screens.all} theme={shell.theme} accountItems={account.items} />

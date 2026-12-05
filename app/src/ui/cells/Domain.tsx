@@ -118,6 +118,23 @@ export const isOverdue = (d: Document) => d.status === "current" && !!d.reviewDu
 
 export const revOf = (d: Document) => d.versions.find((v) => v.id === d.currentVersionId)?.revision ?? "n/a";
 
+type CitationBandProps = { citation: Citation; doc: Document; active?: boolean; onHover?: (n: number | null) => void; href: string };
+
+/** The band that opens the cited page; focusing it highlights the marker as hovering does. */
+function CitationBand({ citation, doc, active, onHover, href }: CitationBandProps) {
+  const revision = citedRevision(doc, citation.versionId);
+  return (
+    <Link href={href} onFocus={() => onHover?.(citation.n)} onBlur={() => onHover?.(null)} className="block rounded-[4px] outline-offset-2"
+      aria-label={`Source ${citation.n}: ${docLabel(doc)} revision ${revision}, section ${citation.section}, page ${citation.page}. Open in viewer`}>
+      <Band kind={doc.band} size="lg" active={active}>
+        {citation.n}, {docLabel(doc)} rev.{revision}, §{citation.section.split(" ")[0]}, p.{citation.page}
+      </Band>
+    </Link>
+  );
+}
+
+const QUOTE_RULE = { procedure: "border-band-procedure", manual: "border-band-manual", norm: "border-band-norm", erp: "border-band-erp" };
+
 /* Citation band with its quote: the signature unit of evidence ------------------------------------------- */
 export function CitationCard({
   citation, doc, owner, active, onHover, href,
@@ -131,16 +148,11 @@ export function CitationCard({
       onMouseLeave={() => onHover?.(null)}
       className="animate-band-in"
     >
-      <Link href={href} onFocus={() => onHover?.(citation.n)} onBlur={() => onHover?.(null)} className="block rounded-[4px] outline-offset-2"
-        aria-label={`Source ${citation.n}: ${docLabel(doc)} revision ${citedRevision(doc, citation.versionId)}, section ${citation.section}, page ${citation.page}. Open in viewer`}>
-        <Band kind={doc.band} size="lg" active={active}>
-          {citation.n}, {docLabel(doc)} rev.{citedRevision(doc, citation.versionId)}, §{citation.section.split(" ")[0]}, p.{citation.page}
-        </Band>
-      </Link>
+      <CitationBand citation={citation} doc={doc} active={active} onHover={onHover} href={href} />
       <div className="px-0.5 pt-2.5 pb-5">
         <p className="text-body font-medium">{doc.title}</p>
         <DocFurniture doc={doc} owner={owner} className="mt-1" />
-        <blockquote className={cn("mt-3 border-l-2 pl-3 text-body", { procedure: "border-band-procedure", manual: "border-band-manual", norm: "border-band-norm", erp: "border-band-erp" }[doc.band])}>
+        <blockquote className={cn("mt-3 border-l-2 pl-3 text-body", QUOTE_RULE[doc.band])}>
           “{citation.quote}”
         </blockquote>
       </div>

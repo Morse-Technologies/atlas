@@ -43,14 +43,19 @@ export function useCursorTip(enabled: boolean) {
     if (label === undefined) return hide();
     show(label, { x: e.clientX + FROM_POINTER.x, y: e.clientY + FROM_POINTER.y });
   }, [enabled, hide, show]);
-  const onFocus = useCallback((e: FocusEvent) => {
+  const onFocus = useFocusTip(enabled, show);
+  const node = <TipPortal ref={ref} visible={enabled && tip.visible} label={tip.label} />;
+  return { node, handlers: { onPointerMove, onPointerLeave: hide, onFocus, onBlur: hide } };
+}
+
+/** Keyboard focus has no cursor: the tooltip sits beside the focused item. */
+function useFocusTip(enabled: boolean, show: (label: string, at: Point) => void) {
+  return useCallback((e: FocusEvent) => {
     const item = enabled ? tipTarget(e.target) : null;
     if (!item?.matches(":focus-visible")) return;
     const box = item.getBoundingClientRect();
     show(item.dataset.tip ?? "", { x: box.right + FOCUS_GAP_PX, y: box.top + box.height / 2 - HALF_TIP_PX });
   }, [enabled, show]);
-  const node = <TipPortal ref={ref} visible={enabled && tip.visible} label={tip.label} />;
-  return { node, handlers: { onPointerMove, onPointerLeave: hide, onFocus, onBlur: hide } };
 }
 
 function TipPortal({ ref, visible, label }: { ref: RefObject<HTMLDivElement | null>; visible: boolean; label: string }) {

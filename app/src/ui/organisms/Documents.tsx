@@ -87,20 +87,26 @@ function DocumentList({ docs }: { docs: Document[] }) {
   );
 }
 
-export function DocumentTable({ rows, people, total }: { rows: Document[]; people: Map<string, PersonName>; total: number }) {
+function useSortedTable(rows: Document[], people: Map<string, PersonName>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const columns = useMemo(() => columnsFor(people), [people]);
-  const table = useTable({ features, columns, data: rows, state: { sorting }, onSortingChange: setSorting });
+  return useTable({ features, columns, data: rows, state: { sorting }, onSortingChange: setSorting });
+}
+
+const headerColumns = (table: ReturnType<typeof useSortedTable>) => table.getHeaderGroups()[0].headers.map((h) => ({
+  key: h.id, header: <table.FlexRender header={h} />, sort: h.column.getIsSorted() || null,
+  onSort: () => h.column.toggleSorting(), className: COLUMN_CLASS[h.id],
+}));
+
+export function DocumentTable({ rows, people, total }: { rows: Document[]; people: Map<string, PersonName>; total: number }) {
+  const table = useSortedTable(rows, people);
 
   if (rows.length === 0) return <EmptyState>No documents match these filters. Clear the search or pick another kind.</EmptyState>;
 
   return (
     <>
       <TableFrame label="Documents" caption={`Documents, ${rows.length} of ${total}`} className="hidden md:block" tableClassName="table-fixed"
-        columns={table.getHeaderGroups()[0].headers.map((h) => ({
-          key: h.id, header: <table.FlexRender header={h} />, sort: h.column.getIsSorted() || null,
-          onSort: () => h.column.toggleSorting(), className: COLUMN_CLASS[h.id],
-        }))}>
+        columns={headerColumns(table)}>
         <tbody onClick={followRowLink}>
           {table.getRowModel().rows.map((r) => (
             <TableLine key={r.id} className="cursor-pointer">

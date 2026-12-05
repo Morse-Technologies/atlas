@@ -1,7 +1,7 @@
 "use client";
 import { TableFrame, TableLine } from "ravennight/src/components/organisms/TableFrame";
 import { Ellipsis, Pause, Play, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import type { BandKind, IngestionRun, QuarantineItem, Source } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { fmtNum } from "@/lib/format";
@@ -78,6 +78,24 @@ type FlowProps = SourceActions & {
   sources: Source[]; docCounts: Record<string, number>; bands: Record<string, BandKind>; busyId?: string | null; proEnabled: boolean;
 };
 
+type SourceRowProps = Pick<ComponentProps<typeof SourceButtons>, "source" | "locked" | "busy" | "actions" | "onAskRemove"> & {
+  count: number; band: ComponentProps<typeof SourceName>["band"];
+};
+
+function SourceRow({ count, band, ...buttons }: SourceRowProps) {
+  const { source, locked } = buttons;
+  return (
+    <TableLine>
+      {/* takes the spare width and truncates, so a long location never pushes the table out */}
+      <td className="md:w-full md:max-w-0"><SourceName source={source} locked={locked} band={band} /></td>
+      <td data-label="Status"><SourceStatus status={locked ? "paused" : source.status} /></td>
+      <td data-label="Documents" className="text-right num">{fmtNum(count)}</td>
+      <td data-label="Last sync" className="whitespace-nowrap text-muted">{source.lastSyncAt ? <Ago iso={source.lastSyncAt} /> : "Never"}</td>
+      <td><SourceButtons {...buttons} /></td>
+    </TableLine>
+  );
+}
+
 /** One row per source: what it is, its state, how much it holds, when it last synced, and what you can do. */
 export function SourceFlow({ sources, docCounts, bands, busyId, proEnabled, ...actions }: FlowProps) {
   const [removing, setRemoving] = useState<Source | null>(null);
@@ -85,19 +103,10 @@ export function SourceFlow({ sources, docCounts, bands, busyId, proEnabled, ...a
     <>
       <TableFrame label="Connected sources" caption="Sources Atlas reads from" className={FLUSH} columns={SOURCE_COLUMNS}>
         <tbody>
-          {sources.map((s) => {
-            const locked = s.pro && !proEnabled;
-            return (
-              <TableLine key={s.id}>
-                {/* takes the spare width and truncates, so a long location never pushes the table out */}
-                <td className="md:w-full md:max-w-0"><SourceName source={s} locked={locked} band={bands[s.id] ?? "procedure"} /></td>
-                <td data-label="Status"><SourceStatus status={locked ? "paused" : s.status} /></td>
-                <td data-label="Documents" className="text-right num">{fmtNum(docCounts[s.id] ?? 0)}</td>
-                <td data-label="Last sync" className="whitespace-nowrap text-muted">{s.lastSyncAt ? <Ago iso={s.lastSyncAt} /> : "Never"}</td>
-                <td><SourceButtons source={s} locked={locked} busy={busyId === s.id} actions={actions} onAskRemove={() => setRemoving(s)} /></td>
-              </TableLine>
-            );
-          })}
+          {sources.map((s) => (
+            <SourceRow key={s.id} source={s} locked={s.pro && !proEnabled} count={docCounts[s.id] ?? 0} band={bands[s.id] ?? "procedure"}
+              busy={busyId === s.id} actions={actions} onAskRemove={() => setRemoving(s)} />
+          ))}
         </tbody>
       </TableFrame>
       {removing && <RemoveSource source={removing} onClose={() => setRemoving(null)} onRemove={actions.onRemove} />}
@@ -124,35 +133,47 @@ export function FailingSources({ sources, onSync, busyId }: { sources: Source[];
   );
 }
 
+const RUN_AXIS_SECONDS = 300;
+const SECONDS_PER_MINUTE = 60;
+
+const secondsOf = (run: IngestionRun) => (run.finishedAt ? (new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 1000 : 0);
+
+const durationLabel = (secs: number) =>
+  secs >= SECONDS_PER_MINUTE ? `${Math.floor(secs / SECONDS_PER_MINUTE)}m ${Math.round(secs % SECONDS_PER_MINUTE)}s` : `${Math.round(secs)} s`;
+
 /** Recent runs; the duration bar is drawn to exact scale on a shared 0–5 minute axis. */
 export function RunsTable({ runs, names }: { runs: IngestionRun[]; names: Record<string, string> }) {
-  const axis = 300; // seconds
   return (
     <TableFrame label="Recent runs" caption="Recent ingestion runs" className={FLUSH} tableClassName="md:min-w-[760px]" columns={RUN_COLUMNS}>
-        <tbody>
-          {runs.map((r) => {
-            const secs = r.finishedAt ? (new Date(r.finishedAt).getTime() - new Date(r.startedAt).getTime()) / 1000 : 0;
-            return (
-              <TableLine key={r.id}>
-                <td>{names[r.sourceId]}</td>
-                <td data-label="Finished" className="text-muted" aria-live="polite">{r.finishedAt ? <Ago iso={r.finishedAt} /> : "Running…"}</td>
-                <td data-label="Found" className="text-right num">{r.discovered}</td>
-                <td data-label="Indexed" className="text-right num">{r.indexed}</td>
-                <td data-label="Unchanged" className="text-right text-muted num">{r.skipped}</td>
-                <td data-label="Failed" className={cn("text-right num", r.failed ? "font-medium text-[var(--pill-negative-ink)] dark:text-negative" : "text-muted")}>{r.failed}</td>
-                <td data-label="Duration">
-                  <div className="flex items-center gap-3 max-md:w-1/2">
-                    <div className="h-1.5 flex-1 rounded-full bg-rule">
-                      <div className="h-full origin-left rounded-full bg-text animate-[bar-grow-x_360ms_var(--ease-out)_both]" style={{ width: `${Math.min(secs / axis, 1) * 100}%` }} />
-                    </div>
-                    <span className="w-12 text-right text-small text-muted num">{secs >= 60 ? `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s` : `${Math.round(secs)} s`}</span>
-                  </div>
-                </td>
-              </TableLine>
-            );
-          })}
-        </tbody>
+      <tbody>
+        {runs.map((r) => <RunRow key={r.id} run={r} source={names[r.sourceId]} />)}
+      </tbody>
     </TableFrame>
+  );
+}
+
+function RunRow({ run, source }: { run: IngestionRun; source: string }) {
+  return (
+    <TableLine>
+      <td>{source}</td>
+      <td data-label="Finished" className="text-muted" aria-live="polite">{run.finishedAt ? <Ago iso={run.finishedAt} /> : "Running…"}</td>
+      <td data-label="Found" className="text-right num">{run.discovered}</td>
+      <td data-label="Indexed" className="text-right num">{run.indexed}</td>
+      <td data-label="Unchanged" className="text-right text-muted num">{run.skipped}</td>
+      <td data-label="Failed" className={cn("text-right num", run.failed ? "font-medium text-[var(--pill-negative-ink)] dark:text-negative" : "text-muted")}>{run.failed}</td>
+      <td data-label="Duration"><Duration seconds={secondsOf(run)} /></td>
+    </TableLine>
+  );
+}
+
+function Duration({ seconds }: { seconds: number }) {
+  return (
+    <div className="flex items-center gap-3 max-md:w-1/2">
+      <div className="h-1.5 flex-1 rounded-full bg-rule">
+        <div className="h-full origin-left rounded-full bg-text animate-[bar-grow-x_360ms_var(--ease-out)_both]" style={{ width: `${Math.min(seconds / RUN_AXIS_SECONDS, 1) * 100}%` }} />
+      </div>
+      <span className="w-12 text-right text-small text-muted num">{durationLabel(seconds)}</span>
+    </div>
   );
 }
 
@@ -161,26 +182,30 @@ const reason: Record<QuarantineItem["reason"], [Tone, string]> = {
   retries_exhausted: ["warning", "Failed after several tries"],
 };
 
+function QuarantineRow({ item, source, onRetry, busy }: { item: QuarantineItem; source: string; onRetry: (id: string) => void; busy: boolean }) {
+  return (
+    <li className="flex flex-col items-start gap-x-4 gap-y-2 row-pad sm:flex-row">
+      <div className="w-full min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="truncate text-body font-medium">{item.path.split("/").pop()}</span>
+          <Pill tone={reason[item.reason][0]}>{reason[item.reason][1]}</Pill>
+        </div>
+        <p className="mt-0.5 text-body">{quarantineAdvice[item.reason]}</p>
+        <p className="mt-0.5 truncate text-small text-muted">{source}, {item.path}, <Ago iso={item.at} /></p>
+      </div>
+      <HoldButton variant="outline" holdMs={500} doneLabel="Queued" onConfirm={() => onRetry(item.id)} disabled={busy}>
+        <RefreshCw />Try again
+      </HoldButton>
+    </li>
+  );
+}
+
 export function QuarantineList({ items, names, onRetry, retrying }: {
   items: QuarantineItem[]; names: Record<string, string>; onRetry: (id: string) => void; retrying?: string | null;
 }) {
   return (
     <ul className="flex flex-col">
-      {items.map((q) => (
-        <li key={q.id} className="flex flex-col items-start gap-x-4 gap-y-2 row-pad sm:flex-row">
-          <div className="w-full min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-body font-medium">{q.path.split("/").pop()}</span>
-              <Pill tone={reason[q.reason][0]}>{reason[q.reason][1]}</Pill>
-            </div>
-            <p className="mt-0.5 text-body">{quarantineAdvice[q.reason]}</p>
-            <p className="mt-0.5 truncate text-small text-muted">{names[q.sourceId]}, {q.path}, <Ago iso={q.at} /></p>
-          </div>
-          <HoldButton variant="outline" holdMs={500} doneLabel="Queued" onConfirm={() => onRetry(q.id)} disabled={retrying === q.id}>
-            <RefreshCw />Try again
-          </HoldButton>
-        </li>
-      ))}
+      {items.map((q) => <QuarantineRow key={q.id} item={q} source={names[q.sourceId]} onRetry={onRetry} busy={retrying === q.id} />)}
     </ul>
   );
 }

@@ -44,15 +44,21 @@ function KindCard({ summary, span, onOpen }: { summary: KindSummary; span: strin
         <span className="text-kpi font-medium num">{total}</span>
         {overdue > 0 && <span className="text-small text-[var(--pill-negative-ink)] dark:text-negative">{overdue} past review</span>}
       </span>
-      <span className="mt-auto flex flex-col pt-3">
-        {preview.map((d) => (
-          <span key={d.id} className="flex items-center gap-2 border-t border-rule py-2.5 text-small">
-            <span className="flex-none font-semibold num">{d.code || "File"}</span>
-            <span className="truncate text-muted">{nameOf(d)}</span>
-          </span>
-        ))}
-      </span>
+      <PreviewRows docs={preview} />
     </button>
+  );
+}
+
+function PreviewRows({ docs }: { docs: Document[] }) {
+  return (
+    <span className="mt-auto flex flex-col pt-3">
+      {docs.map((d) => (
+        <span key={d.id} className="flex items-center gap-2 border-t border-rule py-2.5 text-small">
+          <span className="flex-none font-semibold num">{d.code || "File"}</span>
+          <span className="truncate text-muted">{nameOf(d)}</span>
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -118,29 +124,33 @@ export function DocumentFiles({ rows }: { rows: Document[] }) {
 function FolderBranch({ folder }: { folder: Folder<Document> }) {
   return (
     <ul className="flex flex-col">
-      {folder.folders.map((f) => (
-        <li key={f.path}>
-          <details open>
-            <summary className="flex cursor-pointer items-center gap-2 rounded-control py-1.5 pr-2 text-body font-medium hover:bg-raised [&::-webkit-details-marker]:hidden">
-              <ChevronRight aria-hidden className="size-4 flex-none text-muted transition-transform [details[open]>summary>&]:rotate-90" />
-              <FolderIcon aria-hidden className="size-4 flex-none text-muted" />
-              <span className="truncate">{f.name}</span>
-              <span className="text-small font-normal text-muted num">{filesWithin(f)}</span>
-            </summary>
-            <div className="ml-2 border-l border-rule pl-4"><FolderBranch folder={f} /></div>
-          </details>
-        </li>
-      ))}
-      {folder.files.map((d) => (
-        <li key={d.id}>
-          <Link href={`/documents/${d.id}`} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-control px-2 py-1.5 hover:bg-raised">
-            <DocChip doc={d} />
-            <span className="min-w-0 flex-1 basis-32 truncate text-body">{nameOf(d)}</span>
-            <DocStatusPill status={d.status} />
-          </Link>
-        </li>
-      ))}
+      {folder.folders.map((f) => <li key={f.path}><FolderNode folder={f} /></li>)}
+      {folder.files.map((d) => <li key={d.id}><FileLink doc={d} /></li>)}
     </ul>
+  );
+}
+
+function FolderNode({ folder }: { folder: Folder<Document> }) {
+  return (
+    <details open>
+      <summary className="flex cursor-pointer items-center gap-2 rounded-control py-1.5 pr-2 text-body font-medium hover:bg-raised [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-4 flex-none text-muted transition-transform [details[open]>summary>&]:rotate-90" />
+        <FolderIcon aria-hidden className="size-4 flex-none text-muted" />
+        <span className="truncate">{folder.name}</span>
+        <span className="text-small font-normal text-muted num">{filesWithin(folder)}</span>
+      </summary>
+      <div className="ml-2 border-l border-rule pl-4"><FolderBranch folder={folder} /></div>
+    </details>
+  );
+}
+
+function FileLink({ doc }: { doc: Document }) {
+  return (
+    <Link href={`/documents/${doc.id}`} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-control px-2 py-1.5 hover:bg-raised">
+      <DocChip doc={doc} />
+      <span className="min-w-0 flex-1 basis-32 truncate text-body">{nameOf(doc)}</span>
+      <DocStatusPill status={doc.status} />
+    </Link>
   );
 }
 
